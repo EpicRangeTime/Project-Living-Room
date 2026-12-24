@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <PlatformTarget>x64</PlatformTarget>
+    <AssemblyName>Project Living Room</AssemblyName>
+    <ApplicationIcon>$(MSBuildProjectDirectory)/../Build Resources/RCA.ico</ApplicationIcon>
+    <DropDirectory>$(MSBuildProjectDirectory)/../../build/</DropDirectory>
+    <DefaultItemExcludes>$(DefaultItemExcludes);Player/**</DefaultItemExcludes>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="$(ApplicationIcon)" LogicalName="ProjectLivingRoom.RCA.ico" />
+    <EmbeddedResource Include="$(MSBuildProjectDirectory)/../Build Resources/wood-wall.jpg" LogicalName="ProjectLivingRoom.Wall.wood-wall.jpg" />
+  </ItemGroup>
+  <Target Name="CopyBuildOutput" AfterTargets="Build">
+    <ItemGroup>
+      <BuilderOutput Include="$(TargetDir)**/*" />
+      <RawResources Include="$(MSBuildProjectDirectory)/../Resources/**/*" />
+      <PlayerOutput Include="$(BaseIntermediateOutputPath)player/mgba-player.exe;$(BaseIntermediateOutputPath)player/mgba-options.tsv"
+                    Condition="Exists('$(BaseIntermediateOutputPath)player/mgba-player.exe') And Exists('$(BaseIntermediateOutputPath)player/mgba-options.tsv')" />
+    </ItemGroup>
+    <Copy SourceFiles="@(BuilderOutput)" DestinationFiles="@(BuilderOutput->'$(DropDirectory)%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(RawResources)" DestinationFiles="@(RawResources->'$(DropDirectory)Resources/%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(PlayerOutput)" DestinationFolder="$(DropDirectory)Players/" SkipUnchangedFiles="true" />
+  </Target>
+</Project>

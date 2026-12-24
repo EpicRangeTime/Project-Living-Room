@@ -1,0 +1,104 @@
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+using System.Text;
+
+namespace ProjectLivingRoom;
+
+internal static class GameExporter
+{
+    private const int MaxRomSize = 32 * 1024 * 1024;
+    private const int IconResource = 3;
+    private const int RawDataResource = 10;
+    private const int IconGroupResource = 14;
+
+    internal static void Export(CoreProfile core, string romPath, string output, Dictionary<string, string> settings,
+        string? biosPath, GameIcon? icon = null)
+    {
+        if (!File.Exists(core.PlayerPath))
+            throw new FileNotFoundException($"The {core.Name} player is missing. Build it with Source\\Build.ps1.");
+        if (string.Equals(output, core.PlayerPath, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(output, Environment.ProcessPath, StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("Choose a destination other than the builder or its player template.");
+
+        byte[] rom;
+        using (var stream = File.OpenRead(romPath))
+        {
+            if (stream.Length is <= 0 or > MaxRomSize)
+                throw new InvalidDataException("Choose a non-empty cartridge ROM up to 32 MiB.");
+            rom = new byte[(int)stream.Length];
+            stream.ReadExactly(rom);
+        }
+
+        string extension = Path.GetExtension(romPath).ToLowerInvariant();
+        byte[]? bios = null;
+        if (biosPath is not null)
+        {
+            var profile = core.BiosFor(extension, rom, settings.GetValueOrDefault("mgba_gb_model"))
+                ?? throw new InvalidDataException($"{core.Name} does not support embedding a BIOS for this game.");
+            bios = profile.ReadValidated(biosPath);
+            settings["player.bios"] = profile.FileName;
+        }
+
+        settings["player.gameId"] = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom));
+        settings["player.extension"] = extension;
+        var configuration = string.Join('\n', settings.Select(pair =>
+            $"{pair.Key}\t{pair.Value.Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' ')}"));
+        var directory = Path.GetDirectoryName(output)!;
+        var temporary = Path.Combine(directory, $".plr-{Guid.NewGuid():N}.exe");
+        try
+        {
+            File.Copy(core.PlayerPath, temporary);
+            var update = BeginUpdateResource(temporary, false);
+            if (update == IntPtr.Zero)
+                throw new Win32Exception();
+
+            bool committed = false;
+            try
+            {
+                WriteResource(update, RawDataResource, 100, rom);
+                WriteResource(update, RawDataResource, 101, Encoding.UTF8.GetBytes(configuration));
+                WriteResource(update, RawDataResource, 102, File.ReadAllBytes(core.LicensePath));
+                if (bios is not null)
+                    WriteResource(update, RawDataResource, 103, bios);
+                if (icon is not null)
+                {
+                    for (int i = 0; i < icon.Images.Length; i++)
+                        WriteResource(update, IconResource, i + 1, icon.Images[i]);
+                    WriteResource(update, IconGroupResource, 1, icon.Group);
+                }
+                bool succeeded = EndUpdateResource(update, false);
+                committed = true;
+                if (!succeeded)
+                    throw new Win32Exception();
+            }
+            finally
+            {
+                if (!committed)
+                    EndUpdateResource(update, true);
+            }
+            File.Move(temporary, output, overwrite: true);
+        }
+        finally
+        {
+            if (File.Exists(temporary))
+                File.Delete(temporary);
+        }
+    }
+
+    private static void WriteResource(IntPtr handle, int type, int identifier, byte[] data)
+    {
+        if (!UpdateResource(handle, (IntPtr)type, (IntPtr)identifier, 0, data, (uint)data.Length))
+            throw new Win32Exception();
+    }
+
+    [DllImport("kernel32.dll", EntryPoint = "BeginUpdateResourceW", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern IntPtr BeginUpdateResource(string path, [MarshalAs(UnmanagedType.Bool)] bool deleteExisting);
+
+    [DllImport("kernel32.dll", EntryPoint = "UpdateResourceW", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool UpdateResource(IntPtr handle, IntPtr type, IntPtr name, ushort language, byte[] data, uint size);
+
+    [DllImport("kernel32.dll", EntryPoint = "EndUpdateResourceW", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool EndUpdateResource(IntPtr handle, [MarshalAs(UnmanagedType.Bool)] bool discard);
+}
