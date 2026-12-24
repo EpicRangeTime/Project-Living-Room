@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(ProjectLivingRoomPlayer LANGUAGES C CXX)
+project(ProjectLivingRoomPlayer LANGUAGES C CXX RC)
 
 set(BUILD_LIBRETRO ON)
 set(LIBRETRO_STATIC ON)
@@ -15,7 +15,7 @@ set(SDL_HAPTIC OFF)
 set(SDL_TEST_LIBRARY OFF)
 add_subdirectory("${SDL_SOURCE_DIR}" sdl EXCLUDE_FROM_ALL)
 
-add_executable(mgba-player WIN32 Player.cpp AudioOutput.cpp Gamepad.cpp)
+add_executable(mgba-player WIN32 Player.cpp AudioOutput.cpp Gamepad.cpp PlayerVersion.rc)
 target_compile_features(mgba-player PRIVATE cxx_std_20)
 target_compile_definitions(mgba-player PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
 target_include_directories(mgba-player PRIVATE "${MGBA_SOURCE_DIR}/src/platform/libretro")
