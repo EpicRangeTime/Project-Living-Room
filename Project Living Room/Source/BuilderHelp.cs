@@ -5,7 +5,7 @@ namespace ProjectLivingRoom;
 
 internal static class BuilderHelp
 {
-    private const string GitHubUrl = "https://github.com/";
+    private const string GitHubUrl = "https://github.com/EpicRangeTime/Project-Living-Room";
     private const string DiscordUrl = "https://discord.gg/TZAGXQbP22";
     private const string AuthorName = "Tyler Smith";
     private const string AuthorBio = "";
