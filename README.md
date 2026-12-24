@@ -6,15 +6,15 @@ Each exported EXE contains the native player, the ROM, and its settings, plus an
 
 ## Run the builder
 
-- Use a supported 64-bit Windows system with the [Microsoft .NET 10 Desktop Runtime (x64)](https://dotnet.microsoft.com/en-us/download/dotnet/10.0). The .NET SDK also supplies the runtime.
-- Extract the complete release folder and open `Project Living Room.exe`. When running from a source build, it is in `build/`. Keep the EXE with its adjacent DLL and JSON files and the `Players` and `Resources` folders.
-- If the required runtime is missing, opening the EXE brings up Microsoft's .NET download prompt. Install the **Desktop Runtime** for **x64** and reopen the builder. If you dismiss the prompt or it is unavailable, use the download page above.
+- Use 64-bit Windows with [Microsoft .NET 10 Desktop Runtime (x64)](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) installed. The .NET SDK may also be used.
+- Extract the complete release folder and open `Project Living Room.exe`. When running from a source build, it will build to `build/`. Keep the EXE with its adjacent DLL and JSON files and the `Players` and `Resources` folders.
+- If you are missing the .NET 10 Desktop Runtime please download it using the link above, or the link will be provided to you upon attempting to run Project Living Room.
 
 Exported games run on 64-bit Windows without the .NET Desktop Runtime, the builder, or a separate emulator install. The player and SDL3 are linked into each exported EXE.
 
 ## Export a game
 
-1. Choose **File → Open ROM** and select a cartridge image. The builder selects an emulator based on its extension but will show a warning for unsupported file types.
+1. Choose **File → Open ROM** and select a game image.
 2. Choose the emulator settings you want baked into this export.
 3. Optionally use **Browse BIOS** to provide a BIOS for the hardware model shown. Use **Remove** to clear the bios if the current version is unwanted. The bios is verified against the current emulator's requirements, so refer to the original emulator's documentation for bios hashes and usage.
 4. Optionally use **Browse Icon** to pick a PNG, JPG, JPEG, BMP, or GIF for the game EXE's icon.
