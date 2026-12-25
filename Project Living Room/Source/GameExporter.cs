@@ -6,32 +6,25 @@ namespace ProjectLivingRoom;
 
 internal static class GameExporter
 {
-    private const int MaxRomSize = 32 * 1024 * 1024;
     private const int IconResource = 3;
     private const int RawDataResource = 10;
     private const int IconGroupResource = 14;
 
-    internal static void Export(CoreProfile core, string romPath, string output, Dictionary<string, string> settings,
+    internal static void Export(CoreProfile core, RomSource source, string output, Dictionary<string, string> settings,
         string? biosPath, GameIcon? icon = null)
     {
         if (!File.Exists(core.PlayerPath))
             throw new FileNotFoundException($"The {core.Name} player is missing. Build it with Source\\Build.ps1.");
         if (string.Equals(output, core.PlayerPath, StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(output, Environment.ProcessPath, StringComparison.OrdinalIgnoreCase))
-            throw new ArgumentException("Choose a destination other than the builder or its player template.");
+            string.Equals(output, Environment.ProcessPath, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(output, source.ContainerPath, StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("Choose a destination other than the builder, player template, or input file.");
 
-        string extension = Path.GetExtension(romPath).ToLowerInvariant();
+        string extension = source.Extension;
         if (!core.Extensions.Contains(extension, StringComparer.OrdinalIgnoreCase))
             throw new InvalidDataException($"{core.Name} does not support this file type.");
 
-        byte[] rom;
-        using (var stream = File.OpenRead(romPath))
-        {
-            if (stream.Length is <= 0 or > MaxRomSize)
-                throw new InvalidDataException("Choose a non-empty cartridge ROM up to 32 MiB.");
-            rom = new byte[(int)stream.Length];
-            stream.ReadExactly(rom);
-        }
+        byte[] rom = source.ReadBytes();
 
         byte[]? bios = null;
         if (biosPath is not null)

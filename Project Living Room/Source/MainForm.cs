@@ -53,7 +53,7 @@ internal sealed class MainForm : Form
     private readonly Bitmap? wallTexture;
     private readonly Font startupFont;
     private string? lastRomFolder;
-    private string? romPath;
+    private RomSource? rom;
     private byte[] romHeader = [];
     private CoreProfile? core;
     private BiosProfile? biosProfile;
@@ -207,47 +207,89 @@ internal sealed class MainForm : Form
 
     private void LoadRom(string fileName)
     {
-        RememberSettings();
-        ClearSelection();
-        var matches = CoreProfile.ForPath(fileName);
-        if (matches.Length == 0)
-        {
-            MessageBox.Show(this, "No emulator available for this type of file", Text,
-                MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            return;
-        }
-
-        var selectedCore = matches[0];
-        Setting[] coreSettings;
         try
         {
-            coreSettings = selectedCore.ReadSettings().ToArray();
-            using var stream = File.OpenRead(fileName);
-            var header = new byte[BiosProfile.RomHeaderSize];
-            int count = stream.ReadAtLeast(header, header.Length, false);
-            romHeader = header[..count];
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
-        {
-            ShowError($"Could not open the ROM or load the {selectedCore.Name} settings.\n\n{error.Message}");
-            return;
-        }
+            var selected = RomSource.IsZip(fileName) ? SelectArchiveRom(fileName) : RomSource.FromFile(fileName);
+            if (selected is null)
+                return;
 
-        romPath = fileName;
-        ApplyCore(selectedCore, coreSettings, fileName);
-        coreSelector.Items.AddRange(matches);
-        coreSelector.SelectedItem = selectedCore;
-        coreSelectorRow.Visible = matches.Length > 1;
-        browse.Enabled = true;
-        destination.Text = Path.ChangeExtension(fileName, ".exe");
-        emptyState.Hide();
-        foreground.Show();
-        UpdateExport();
+            var matches = CoreProfile.ForPath(selected.FileName);
+            if (matches.Length == 0)
+            {
+                MessageBox.Show(this, "No emulator available for this type of file", Text,
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            var selectedCore = matches[0];
+            var coreSettings = selectedCore.ReadSettings().ToArray();
+            var header = selected.ReadHeader(BiosProfile.RomHeaderSize);
+            var outputPath = selected.DefaultOutputPath;
+
+            RememberSettings();
+            ClearSelection();
+            rom = selected;
+            romHeader = header;
+            ApplyCore(selectedCore, coreSettings, selected);
+            coreSelector.Items.AddRange(matches);
+            coreSelector.SelectedItem = selectedCore;
+            coreSelectorRow.Visible = matches.Length > 1;
+            browse.Enabled = true;
+            destination.Text = outputPath;
+            emptyState.Hide();
+            foreground.Show();
+            UpdateExport();
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException
+            or NotSupportedException or ArgumentException)
+        {
+            ShowError($"Could not open {Path.GetFileName(fileName)}.\n\n{error.Message}");
+        }
+    }
+
+    private RomSource? SelectArchiveRom(string archivePath)
+    {
+        var candidates = RomSource.FindInZip(archivePath);
+        if (candidates.Length == 0)
+            throw new InvalidDataException("The ZIP archive contains no supported cartridge ROMs up to 32 MiB.");
+        if (candidates.Length == 1)
+            return candidates[0];
+
+        using var dialog = new Form
+        {
+            Text = $"Choose a ROM from {Path.GetFileName(archivePath)}",
+            Icon = Icon, ShowInTaskbar = false, StartPosition = FormStartPosition.CenterParent,
+            ClientSize = new Size(620, 360), MinimumSize = new Size(380, 240),
+            MinimizeBox = false, AutoScaleMode = AutoScaleMode.Dpi
+        };
+        var list = new ListBox { AccessibleName = "ROMs in ZIP archive", Dock = DockStyle.Fill,
+            HorizontalScrollbar = true, IntegralHeight = false, FormattingEnabled = true };
+        // Display the full entry path so cartridges in different folders can be distinguished.
+        list.Format += (_, args) =>
+        {
+            if (args.ListItem is RomSource candidate)
+                args.Value = candidate.EntryName;
+        };
+        list.Items.AddRange(candidates);
+        list.SelectedIndex = 0;
+
+        var openRom = new Button { Text = "Open ROM", AutoSize = true, DialogResult = DialogResult.OK };
+        var cancel = new Button { Text = "Cancel", AutoSize = true, DialogResult = DialogResult.Cancel };
+        var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, FlowDirection = FlowDirection.RightToLeft,
+            AutoSize = true, Padding = new Padding(6) };
+        buttons.Controls.Add(cancel);
+        buttons.Controls.Add(openRom);
+        dialog.Controls.Add(list);
+        dialog.Controls.Add(buttons);
+        dialog.AcceptButton = openRom;
+        dialog.CancelButton = cancel;
+        list.DoubleClick += (_, _) => { if (list.SelectedItem is not null) dialog.DialogResult = DialogResult.OK; };
+        return dialog.ShowDialog(this) == DialogResult.OK ? list.SelectedItem as RomSource : null;
     }
 
     private void ChangeCore()
     {
-        if (romPath is not string fileName || core is null
+        if (rom is not RomSource selectedRom || core is null
             || coreSelector.SelectedItem is not CoreProfile selectedCore || selectedCore == core)
             return;
 
@@ -264,10 +306,10 @@ internal sealed class MainForm : Form
         }
 
         RememberSettings();
-        ApplyCore(selectedCore, coreSettings, fileName);
+        ApplyCore(selectedCore, coreSettings, selectedRom);
     }
 
-    private void ApplyCore(CoreProfile selectedCore, Setting[] coreSettings, string fileName)
+    private void ApplyCore(CoreProfile selectedCore, Setting[] coreSettings, RomSource selectedRom)
     {
         core = selectedCore;
         if (!rememberedSelections.TryGetValue(core.Id, out currentSelections))
@@ -275,10 +317,10 @@ internal sealed class MainForm : Form
             currentSelections = new SessionSelections();
             rememberedSelections.Add(core.Id, currentSelections);
         }
-        selection.Text = $"{Path.GetFileName(fileName)} — {core.Name}";
+        selection.Text = $"{selectedRom.DisplayName} — {core.Name}";
         settings.SuspendLayout();
         ClearSettings();
-        AddSetting(new("player.title", "Window title", Path.GetFileNameWithoutExtension(fileName), []));
+        AddSetting(new("player.title", "Window title", selectedRom.Title, []));
         AddSetting(new("player.display", "Display mode", "Windowed", ["Windowed", "Fullscreen"]));
         AddSetting(new("player.scale", "Window scale", "3×", ["1×", "2×", "3×", "4×"]));
         foreach (var option in coreSettings)
@@ -293,7 +335,7 @@ internal sealed class MainForm : Form
             return;
 
         currentSelections.Settings.Clear();
-        string? defaultTitle = Path.GetFileNameWithoutExtension(romPath);
+        string? defaultTitle = rom?.Title;
         foreach (var (key, editor) in editors)
         {
             if (key != "player.title" || editor.Text != defaultTitle)
@@ -306,7 +348,7 @@ internal sealed class MainForm : Form
         core = null;
         coreSelector.Items.Clear();
         coreSelectorRow.Hide();
-        romPath = null;
+        rom = null;
         romHeader = [];
         currentSelections = null;
         foreground.Hide();
@@ -365,7 +407,7 @@ internal sealed class MainForm : Form
 
     private void RefreshBiosProfile()
     {
-        var profile = romPath is null ? null : core?.BiosFor(Path.GetExtension(romPath), romHeader,
+        var profile = rom is null ? null : core?.BiosFor(rom.Extension, romHeader,
             editors.GetValueOrDefault("mgba_gb_model")?.Text);
         if (profile != biosProfile)
             biosPath.Text = profile is null ? string.Empty
@@ -385,7 +427,7 @@ internal sealed class MainForm : Form
         {
             Title = $"Select {biosProfile.Model} BIOS",
             Filter = "BIOS files (*.bin;*.rom)|*.bin;*.rom|All files (*.*)|*.*",
-            InitialDirectory = Path.GetDirectoryName(biosPath.TextLength > 0 ? biosPath.Text : romPath),
+            InitialDirectory = Path.GetDirectoryName(biosPath.TextLength > 0 ? biosPath.Text : rom?.ContainerPath),
             CheckFileExists = true
         };
         if (dialog.ShowDialog(this) != DialogResult.OK)
@@ -422,7 +464,7 @@ internal sealed class MainForm : Form
             Filter = "Windows executable (*.exe)|*.exe",
             DefaultExt = "exe",
             FileName = Path.GetFileName(destination.Text),
-            InitialDirectory = Path.GetDirectoryName(romPath),
+            InitialDirectory = Path.GetDirectoryName(rom?.ContainerPath),
             OverwritePrompt = false
         };
         if (dialog.ShowDialog(this) == DialogResult.OK)
@@ -435,7 +477,7 @@ internal sealed class MainForm : Form
         {
             Title = "Select an image for the game icon",
             Filter = "Icon images (*.png;*.jpg;*.jpeg;*.bmp;*.gif)|*.png;*.jpg;*.jpeg;*.bmp;*.gif|All files (*.*)|*.*",
-            InitialDirectory = Path.GetDirectoryName(iconPath.TextLength > 0 ? iconPath.Text : romPath),
+            InitialDirectory = Path.GetDirectoryName(iconPath.TextLength > 0 ? iconPath.Text : rom?.ContainerPath),
             CheckFileExists = true
         };
         if (dialog.ShowDialog(this) != DialogResult.OK)
@@ -464,11 +506,11 @@ internal sealed class MainForm : Form
 
     private async Task ExportAsync()
     {
-        if (core is null || romPath is null)
+        if (core is null || rom is null)
             return;
 
         var selectedCore = core;
-        var selectedRom = romPath;
+        var selectedRom = rom;
         try
         {
             string output = Path.GetFullPath(destination.Text.Trim());

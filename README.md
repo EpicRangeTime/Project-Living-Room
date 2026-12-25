@@ -27,7 +27,7 @@ Exported games run on 64-bit Windows without the .NET Desktop Runtime, the build
 
 ## Export a game
 
-1. Choose **File → Open ROM** and select a game image.
+1. Choose **File → Open ROM** and select a cartridge image or a ZIP archive. A ZIP with one supported ROM opens directly. If it contains multiple supported ROMs, choose one from the list. The builder reads that entry directly and exports one game at a time.
 2. Choose the emulator settings you want baked into this export. The builder selects the core based on the file extension. When multiple cores match, use the **Emulator** dropdown. `.pce` defaults to Beetle PCE, and switching cores restores each core's settings from the current session.
 3. For mGBA, optionally use **Browse BIOS** to provide a BIOS for the hardware model shown. Use **Remove** to clear the bios if the current version is unwanted. The bios is verified against the current emulator's requirements, so refer to the original emulator's documentation for bios hashes and usage.
 4. Optionally use **Browse Icon** to pick a PNG, JPG, JPEG, BMP, or GIF for the game EXE's icon.
@@ -48,7 +48,7 @@ An SDL3-recognized gamepad can be plugged in before or during play. The first re
 | Core license and source information | F1 |
 | Close the game | Esc |
 
-For Stella, use the arrow keys for the joystick, **Z** for Fire, **Enter** for Reset, and **Backspace** for Select. Paddle games can use the D-pad or an analog stick. Use raw Atari 2600 ROMs and extract any ZIP archive before opening it.
+For Stella, use the arrow keys for the joystick, **Z** for Fire, **Enter** for Reset, and **Backspace** for Select. Paddle games can use the D-pad or an analog stick. Atari 2600 .a26 and .bin cartridges can also be opened from ZIP archives.
 
 Battery-backed saves are stored in `%LOCALAPPDATA%\Project Living Room\Saves\` in the subfolder named for the core (such as `mGBA`, `Nestopia`, or `Beetle PCE`). The save filename is based on the ROM contents, so exports built from the same ROM share a save for that Windows user. All games exported using Project Living Room share the same ID in the Windows Audio Mixer so that sound adjustments will not reset between games.
 

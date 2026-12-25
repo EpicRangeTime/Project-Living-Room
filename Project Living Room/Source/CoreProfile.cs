@@ -27,8 +27,8 @@ internal sealed record CoreProfile(string Id, string Name, string[] Extensions)
         get
         {
             var patterns = string.Join(';', Supported.SelectMany(core => core.Extensions).Distinct()
-                .Select(extension => "*" + extension));
-            return $"ROM files ({patterns})|{patterns}|All files (*.*)|*.*";
+                .Append(".zip").Select(extension => "*" + extension));
+            return $"ROM files and ZIP archives|{patterns}|All files (*.*)|*.*";
         }
     }
 
