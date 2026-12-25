@@ -39,3 +39,7 @@ add_living_room_player(snes9x-player snes9x_libretro Snes9x "${SNES9X_SOURCE_DIR
 add_living_room_player(stella-player stella_libretro Stella "${STELLA_SOURCE_DIR}/libretro-common/include")
 add_living_room_player(beetle-pce-player beetle_pce_libretro "Beetle PCE" "${BEETLE_PCE_SOURCE_DIR}/libretro-common/include")
 add_living_room_player(beetle-pce-fast-player beetle_pce_fast_libretro "Beetle PCE Fast" "${BEETLE_PCE_FAST_SOURCE_DIR}/libretro-common/include")
+
+add_living_room_player(mame-player "" MAME "${MGBA_SOURCE_DIR}/src/platform/libretro")
+target_sources(mame-player PRIVATE ArcadeCore.cpp)
+target_compile_definitions(mame-player PRIVATE PLR_MAME)

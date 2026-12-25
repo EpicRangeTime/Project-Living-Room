@@ -4,7 +4,7 @@ namespace ProjectLivingRoom;
 
 internal sealed class RomSource
 {
-    private const int MaxRomSize = 32 * 1024 * 1024;
+    internal const int MaxRomSize = 32 * 1024 * 1024;
     private readonly int entryIndex;
 
     private RomSource(string path, string fileName, int entryIndex, string? entryName)
@@ -18,6 +18,7 @@ internal sealed class RomSource
     internal string ContainerPath { get; }
     internal string FileName { get; }
     internal string? EntryName { get; }
+    internal bool IsArcadeSet => EntryName is null && IsZip(ContainerPath);
     internal string Extension => Path.GetExtension(FileName).ToLowerInvariant();
     internal string Title => Path.GetFileNameWithoutExtension(FileName);
     internal string DisplayName => EntryName is null ? FileName : $"{EntryName} ({Path.GetFileName(ContainerPath)})";
@@ -79,6 +80,19 @@ internal sealed class RomSource
             throw new InvalidDataException("The ROM is larger than its reported size.");
         return data;
     });
+
+    internal byte[] ReadArcadeBytes(CoreProfile core)
+    {
+        using var file = File.OpenRead(ContainerPath);
+        var problem = ArcadeAudit.Verify(file, this, core, CancellationToken.None);
+        if (problem is not null)
+            throw new InvalidDataException(problem);
+        int length = (int)file.Length;
+        file.Position = 0;
+        var data = new byte[length];
+        file.ReadExactly(data);
+        return data;
+    }
 
     private T Read<T>(Func<Stream, int, T> read)
     {

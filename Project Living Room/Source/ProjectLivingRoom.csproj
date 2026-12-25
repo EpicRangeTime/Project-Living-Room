@@ -19,7 +19,11 @@
   </ItemGroup>
   <Target Name="CopyBuildOutput" AfterTargets="Build">
     <ItemGroup>
-      <BuilderOutput Include="$(TargetDir)**/*" />
+      <InjectorOutput Include="$(TargetDir)**/*" />
+      <MameRuntime Include="$(MSBuildProjectDirectory)/../Build Resources/Mame/*.dll" />
+      <PlayerOutput Include="$(BaseIntermediateOutputPath)player/mame-player.exe"
+                    Condition="Exists('$(BaseIntermediateOutputPath)player/mame-player.exe')" />
+      <PlayerOutput Include="$(BaseIntermediateOutputPath)player/mame-*-options.tsv" />
       <RawResources Include="$(MSBuildProjectDirectory)/../Resources/**/*" />
       <PlayerOutput Include="$(BaseIntermediateOutputPath)player/mgba-player.exe;$(BaseIntermediateOutputPath)player/mgba-options.tsv"
                     Condition="Exists('$(BaseIntermediateOutputPath)player/mgba-player.exe') And Exists('$(BaseIntermediateOutputPath)player/mgba-options.tsv')" />
@@ -34,7 +38,8 @@
       <PlayerOutput Include="$(BaseIntermediateOutputPath)player/beetle-pce-fast-player.exe;$(BaseIntermediateOutputPath)player/beetle-pce-fast-options.tsv"
                     Condition="Exists('$(BaseIntermediateOutputPath)player/beetle-pce-fast-player.exe') And Exists('$(BaseIntermediateOutputPath)player/beetle-pce-fast-options.tsv')" />
     </ItemGroup>
-    <Copy SourceFiles="@(BuilderOutput)" DestinationFiles="@(BuilderOutput->'$(DropDirectory)%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(InjectorOutput)" DestinationFiles="@(InjectorOutput->'$(DropDirectory)%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(MameRuntime)" DestinationFolder="$(DropDirectory)Resources/Mame/" SkipUnchangedFiles="true" />
     <Copy SourceFiles="@(RawResources)" DestinationFiles="@(RawResources->'$(DropDirectory)Resources/%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
     <Copy SourceFiles="@(PlayerOutput)" DestinationFolder="$(DropDirectory)Players/" SkipUnchangedFiles="true" />
   </Target>

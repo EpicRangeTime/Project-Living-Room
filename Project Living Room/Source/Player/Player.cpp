@@ -7,12 +7,20 @@
 #include "AudioOutput.h"
 #include "Gamepad.h"
 #include "libretro.h"
+#ifdef PLR_MAME
+#include "ArcadeCore.h"
+#define PLR_RETRO(function) arcade::function
+#else
+#define PLR_RETRO(function) function
+#endif
 
 #include <algorithm>
 #include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
+#include <cstdarg>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
@@ -31,6 +39,11 @@ constexpr unsigned RomResource = 100;
 constexpr unsigned ConfigResource = 101;
 constexpr unsigned LicenseResource = 102;
 constexpr unsigned BiosResource = 103;
+#ifdef PLR_MAME
+constexpr unsigned ArcadeCoreResource = 104;
+std::string arcadeSaveDirectory;
+unsigned arcadeRotation = 0;
+#endif
 
 std::span<const char> resource(unsigned id) {
     auto entry = FindResourceW(nullptr, MAKEINTRESOURCEW(id), RT_RCDATA);
@@ -56,10 +69,11 @@ retro_system_av_info gameFormat{};
 bool gameFormatChanged = false;
 retro_pixel_format pixelFormat = RETRO_PIXEL_FORMAT_RGB565;
 
-void writeOptions(const retro_core_options_v2* options) {
-    if (!optionsOutput || !options || !options->definitions)
+template<typename Definition>
+void writeOptions(const Definition* definitions) {
+    if (!optionsOutput || !definitions)
         return;
-    for (auto entry = options->definitions; entry->key; ++entry) {
+    for (auto entry = definitions; entry->key; ++entry) {
         auto& out = *optionsOutput;
         out << entry->key << '\t' << (entry->desc ? entry->desc : entry->key) << '\t'
             << (entry->default_value ? entry->default_value : "");
@@ -98,16 +112,34 @@ void writeLegacyOptions(const retro_variable* variables) {
     }
 }
 
+#ifdef PLR_MAME
+void logArcade(retro_log_level, const char* format, ...) {
+    va_list arguments;
+    va_start(arguments, format);
+    std::vfprintf(stderr, format, arguments);
+    va_end(arguments);
+}
+#endif
+
 bool environment(unsigned command, void* data) {
     switch (command) {
     case RETRO_ENVIRONMENT_GET_CORE_OPTIONS_VERSION:
         *static_cast<unsigned*>(data) = 2;
         return true;
     case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2:
-        writeOptions(static_cast<retro_core_options_v2*>(data));
+        writeOptions(static_cast<retro_core_options_v2*>(data)->definitions);
         return true;
-    case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2_INTL:
-        writeOptions(static_cast<retro_core_options_v2_intl*>(data)->us);
+    case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2_INTL: {
+        const auto* options = static_cast<const retro_core_options_v2_intl*>(data)->us;
+        if (options)
+            writeOptions(options->definitions);
+        return true;
+    }
+    case RETRO_ENVIRONMENT_SET_CORE_OPTIONS:
+        writeOptions(static_cast<retro_core_option_definition*>(data));
+        return true;
+    case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_INTL:
+        writeOptions(static_cast<retro_core_options_intl*>(data)->us);
         return true;
     case RETRO_ENVIRONMENT_SET_VARIABLES:
         writeLegacyOptions(static_cast<retro_variable*>(data));
@@ -130,6 +162,14 @@ bool environment(unsigned command, void* data) {
         pixelFormat = requested;
         return true;
     }
+#ifdef PLR_MAME
+    case RETRO_ENVIRONMENT_GET_LOG_INTERFACE:
+        static_cast<retro_log_callback*>(data)->log = logArcade;
+        return true;
+    case RETRO_ENVIRONMENT_SET_ROTATION:
+        arcadeRotation = *static_cast<unsigned*>(data) % 4;
+        return true;
+#endif
     case RETRO_ENVIRONMENT_SET_GEOMETRY:
         gameFormat.geometry = *static_cast<retro_game_geometry*>(data);
         return true;
@@ -138,6 +178,10 @@ bool environment(unsigned command, void* data) {
         gameFormatChanged = true;
         return true;
     case RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY:
+#ifdef PLR_MAME
+        *static_cast<const char**>(data) = arcadeSaveDirectory.c_str();
+        return !arcadeSaveDirectory.empty();
+#endif
     case RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY:
         *static_cast<const char**>(data) = systemDirectory.empty() ? nullptr : systemDirectory.c_str();
         return !systemDirectory.empty();
@@ -152,6 +196,10 @@ public:
         std::error_code error;
         if (!file.empty())
             fs::remove(file, error);
+#ifdef PLR_MAME
+        if (!coreFile.empty())
+            fs::remove(coreFile, error);
+#endif
         if (!contentFile.empty())
             fs::remove(contentFile, error);
         if (!directory.empty())
@@ -189,6 +237,19 @@ public:
         return static_cast<bool>(output);
     }
 
+#ifdef PLR_MAME
+    bool prepareArcadeCore(std::span<const char> bytes) {
+        if (bytes.empty() || !prepareEmpty())
+            return false;
+
+        coreFile = directory / L"arcade_libretro.dll";
+        std::ofstream output(coreFile, std::ios::binary | std::ios::trunc);
+        output.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+        output.close();
+        return output && arcade::loadCore(coreFile.c_str());
+    }
+#endif
+
     bool prepareEmpty() {
         if (!directory.empty())
             return true;
@@ -214,6 +275,9 @@ private:
     fs::path directory;
     fs::path file;
     fs::path contentFile;
+#ifdef PLR_MAME
+    fs::path coreFile;
+#endif
 };
 
 BITMAPINFO image{};
@@ -224,6 +288,30 @@ bool bufferedPainting = false;
 void video(const void* data, unsigned width, unsigned height, size_t pitch) {
     if (!data)
         return;
+#ifdef PLR_MAME
+    if (arcadeRotation != 0 && pixelFormat == RETRO_PIXEL_FORMAT_XRGB8888) {
+        const unsigned rotatedWidth = arcadeRotation % 2 ? height : width;
+        const unsigned rotatedHeight = arcadeRotation % 2 ? width : height;
+        image.bmiHeader.biWidth = static_cast<LONG>(rotatedWidth);
+        image.bmiHeader.biHeight = -static_cast<LONG>(rotatedHeight);
+        pixels.resize(static_cast<size_t>(rotatedWidth) * rotatedHeight);
+        for (unsigned y = 0; y < height; ++y) {
+            const auto row = reinterpret_cast<const uint32_t*>(static_cast<const char*>(data) + y * pitch);
+            for (unsigned x = 0; x < width; ++x) {
+                size_t destination;
+                if (arcadeRotation == 1)
+                    destination = (width - 1 - x) * static_cast<size_t>(rotatedWidth) + y;
+                else if (arcadeRotation == 2)
+                    destination = (height - 1 - y) * static_cast<size_t>(rotatedWidth) + width - 1 - x;
+                else
+                    destination = x * static_cast<size_t>(rotatedWidth) + height - 1 - y;
+                pixels[destination] = row[x];
+            }
+        }
+        InvalidateRect(gameWindow, nullptr, FALSE);
+        return;
+    }
+#endif
     image.bmiHeader.biWidth = static_cast<LONG>(width);
     image.bmiHeader.biHeight = -static_cast<LONG>(height);
     pixels.resize(static_cast<size_t>(width) * height);
@@ -298,8 +386,14 @@ void paintFrame(HDC dc, const RECT& area) {
         int height = -image.bmiHeader.biHeight;
         double displayWidth = width;
 #ifndef PLR_MGBA
-        if (gameFormat.geometry.aspect_ratio > 0)
-            displayWidth = height * static_cast<double>(gameFormat.geometry.aspect_ratio);
+        if (gameFormat.geometry.aspect_ratio > 0) {
+            auto aspect = static_cast<double>(gameFormat.geometry.aspect_ratio);
+#ifdef PLR_MAME
+            if (arcadeRotation % 2)
+                aspect = 1 / aspect;
+#endif
+            displayWidth = height * aspect;
+        }
 #endif
         double scale = std::min(area.right / displayWidth, double(area.bottom) / height);
         int shownWidth = static_cast<int>(displayWidth * scale);
@@ -378,8 +472,8 @@ void loadSave(const fs::path& path, std::span<char> memory) {
 }
 
 std::span<char> saveMemory() {
-    auto data = static_cast<char*>(retro_get_memory_data(RETRO_MEMORY_SAVE_RAM));
-    return data ? std::span(data, retro_get_memory_size(RETRO_MEMORY_SAVE_RAM)) : std::span<char>{};
+    auto data = static_cast<char*>(PLR_RETRO(retro_get_memory_data)(RETRO_MEMORY_SAVE_RAM));
+    return data ? std::span(data, PLR_RETRO(retro_get_memory_size)(RETRO_MEMORY_SAVE_RAM)) : std::span<char>{};
 }
 
 bool writeSave(const fs::path& path, std::span<char> memory) {
@@ -407,13 +501,29 @@ int fail(const wchar_t* text) {
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     int count = 0;
     auto args = CommandLineToArgvW(GetCommandLineW(), &count);
+#ifdef PLR_MAME
+    if (count == 5 && std::wstring_view(args[1]) == L"--options") {
+        std::ofstream output(fs::path(args[2]), std::ios::binary);
+        const std::wstring_view wideVersion(args[4]);
+        const std::string version(wideVersion.begin(), wideVersion.end());
+        const bool loaded = arcade::loadCore(args[3]) && arcade::hasVersion(version);
+        LocalFree(args);
+        if (!loaded)
+            return 1;
+        optionsOutput = &output;
+        arcade::retro_set_environment(environment);
+        arcade::unloadCore();
+        return output ? 0 : 1;
+    }
+#else
     if (count == 3 && std::wstring_view(args[1]) == L"--options") {
         std::ofstream output(fs::path(args[2]), std::ios::binary);
         LocalFree(args);
         optionsOutput = &output;
-        retro_set_environment(environment);
+        PLR_RETRO(retro_set_environment)(environment);
         return output && output.tellp() > 0 ? 0 : 1;
     }
+#endif
     LocalFree(args);
 
     auto rom = resource(RomResource);
@@ -443,45 +553,84 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         return fail(L"The system directory could not be prepared for " PLR_CORE_NAME L".");
 #endif
 
+#ifdef PLR_MAME
+    if (!firmware.prepareArcadeCore(resource(ArcadeCoreResource)))
+        return fail(L"The embedded MAME core could not be loaded.");
+    struct ArcadeCoreCleanup {
+        ~ArcadeCoreCleanup() { arcade::unloadCore(); }
+    } arcadeCoreCleanup;
+    if (!arcade::hasVersion(settings["player.mameVersion"]))
+        return fail(L"The embedded MAME core does not match the selected ROM-set revision.");
+
+    const std::string corePrefix = settings["player.mameVersion"] == "0.174" ? "mame2016_" : "mame_";
+    // MAME uses the parent directory as the system name unless arcade ZIPs use the ROM media type.
+    settings[corePrefix + "media_type"] = "rom";
+    settings[corePrefix + "softlists_enable"] = "disabled";
+    settings[corePrefix + "mouse_enable"] = "disabled";
+
+    const auto save = savePath();
+    const auto saveDirectory = save.parent_path() / widen(settings["player.mameVersion"]) / widen(settings["player.arcadeSet"]);
+    std::error_code saveError;
+    if (save.empty() || (!fs::create_directories(saveDirectory, saveError) && saveError))
+        return fail(L"The MAME save directory could not be created.");
+    const auto saveUtf8 = saveDirectory.u8string();
+    arcadeSaveDirectory.assign(saveUtf8.begin(), saveUtf8.end());
+#endif
+
     Gamepad input;
     input.initialize();
     gamepad = &input;
-    retro_set_environment(environment);
-    retro_set_video_refresh(video);
-    retro_set_audio_sample([](int16_t left, int16_t right) {
+    PLR_RETRO(retro_set_environment)(environment);
+    PLR_RETRO(retro_set_video_refresh)(video);
+    PLR_RETRO(retro_set_audio_sample)([](int16_t left, int16_t right) {
         const int16_t stereo[]{left, right};
         writeAudio(stereo, 1);
     });
-    retro_set_audio_sample_batch(writeAudio);
-    retro_set_input_poll(pollInput);
-    retro_set_input_state(readInput);
-    retro_init();
-    retro_set_controller_port_device(0, RETRO_DEVICE_JOYPAD);
+    PLR_RETRO(retro_set_audio_sample_batch)(writeAudio);
+    PLR_RETRO(retro_set_input_poll)(pollInput);
+    PLR_RETRO(retro_set_input_state)(readInput);
+    PLR_RETRO(retro_init)();
+    PLR_RETRO(retro_set_controller_port_device)(0, RETRO_DEVICE_JOYPAD);
 
     const auto& extension = settings["player.extension"];
     if (extension.size() < 2 || extension.size() > 8 || extension.front() != '.'
         || extension.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789", 1) != std::string::npos) {
-        retro_deinit();
+        PLR_RETRO(retro_deinit)();
         return fail(L"The embedded cartridge file type is invalid.");
     }
+#ifdef PLR_MAME
+    const auto& setName = settings["player.arcadeSet"];
+    if (extension != ".zip" || setName.empty() || setName.size() > 64
+        || setName.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_") != std::string::npos) {
+        PLR_RETRO(retro_deinit)();
+        return fail(L"The embedded MAME set name is invalid.");
+    }
+    const std::string contentName = setName + extension;
+#else
     const std::string contentName = "game" + extension;
+#endif
     std::string contentPath = contentName;
     retro_system_info info{};
-    retro_get_system_info(&info);
+    PLR_RETRO(retro_get_system_info)(&info);
     if (info.need_fullpath) {
         if (!firmware.prepareContent(contentName, rom)) {
-            retro_deinit();
+            PLR_RETRO(retro_deinit)();
             return fail(L"The embedded cartridge could not be prepared.");
         }
+#ifdef PLR_MAME
+        auto path = (fs::path(widen(systemDirectory)) / contentName).u8string();
+        contentPath.assign(path.begin(), path.end());
+#else
         contentPath = systemDirectory + "/" + contentName;
+#endif
     }
     retro_game_info game{contentPath.c_str(),
         info.need_fullpath ? nullptr : rom.data(), info.need_fullpath ? 0 : rom.size(), nullptr};
-    if (!retro_load_game(&game)) {
-        retro_deinit();
+    if (!PLR_RETRO(retro_load_game)(&game)) {
+        PLR_RETRO(retro_deinit)();
         return fail(PLR_CORE_NAME L" could not open the embedded ROM.");
     }
-    retro_get_system_av_info(&gameFormat);
+    PLR_RETRO(retro_get_system_av_info)(&gameFormat);
     image.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
     image.bmiHeader.biPlanes = 1;
     image.bmiHeader.biBitCount = 32;
@@ -490,8 +639,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     const bool fullscreen = settings["player.display"] == "Fullscreen";
     const int scale = std::clamp(std::atoi(settings["player.scale"].c_str()), 1, 4);
     const DWORD style = fullscreen ? WS_POPUP : WS_OVERLAPPEDWINDOW;
-    RECT size{0, 0, static_cast<LONG>(gameFormat.geometry.base_width * scale),
-        static_cast<LONG>(gameFormat.geometry.base_height * scale)};
+    auto width = gameFormat.geometry.base_width;
+    auto height = gameFormat.geometry.base_height;
+#ifdef PLR_MAME
+    if (arcadeRotation % 2)
+        std::swap(width, height);
+#endif
+    RECT size{0, 0, static_cast<LONG>(width * scale), static_cast<LONG>(height * scale)};
     AdjustWindowRect(&size, style, FALSE);
     WNDCLASSW cls{};
     cls.lpfnWndProc = windowProc;
@@ -506,12 +660,14 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         fullscreen ? GetSystemMetrics(SM_CYSCREEN) : size.bottom - size.top,
         nullptr, nullptr, instance, nullptr);
     if (!gameWindow) {
-        retro_unload_game();
-        retro_deinit();
+        PLR_RETRO(retro_unload_game)();
+        PLR_RETRO(retro_deinit)();
         return fail(L"The game window could not be opened.");
     }
 
+#ifndef PLR_MAME
     const auto save = savePath();
+#endif
     auto initialMemory = saveMemory();
     if (!save.empty() && !initialMemory.empty())
         loadSave(save, initialMemory);
@@ -539,7 +695,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         }
         if (!running)
             break;
-        retro_run();
+        PLR_RETRO(retro_run)();
         if (gameFormatChanged) {
             openAudio(static_cast<unsigned>(gameFormat.timing.sample_rate));
             gameFormatChanged = false;
@@ -557,7 +713,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     }
     flush();
     closeAudio();
-    retro_unload_game();
-    retro_deinit();
+    PLR_RETRO(retro_unload_game)();
+    PLR_RETRO(retro_deinit)();
     return 0;
 }

@@ -3,7 +3,7 @@ using System.Diagnostics;
 
 namespace ProjectLivingRoom;
 
-internal static class BuilderHelp
+internal static class InjectorHelp
 {
     private const string GitHubUrl = "https://github.com/EpicRangeTime/Project-Living-Room";
     private const string DiscordUrl = "https://discord.gg/TZAGXQbP22";

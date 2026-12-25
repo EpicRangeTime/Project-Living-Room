@@ -2,7 +2,7 @@ namespace ProjectLivingRoom;
 
 internal sealed record Setting(string Key, string Label, string Default, string[] Choices);
 
-internal sealed record CoreProfile(string Id, string Name, string[] Extensions)
+internal sealed record CoreProfile(string Id, string Name, string[] Extensions, string? MameVersion = null)
 {
     private static readonly CoreProfile[] Supported =
     [
@@ -11,7 +11,9 @@ internal sealed record CoreProfile(string Id, string Name, string[] Extensions)
         new("snes9x", "Snes9x", [".sfc", ".smc", ".swc", ".fig"]),
         new("stella", "Stella", [".a26", ".bin"]),
         new("beetle-pce", "Beetle PCE", [".pce", ".sgx"]),
-        new("beetle-pce-fast", "Beetle PCE Fast", [".pce"])
+        new("beetle-pce-fast", "Beetle PCE Fast", [".pce"]),
+        new("mame-289", "MAME (Current) - 289", [], "0.289"),
+        new("mame-174", "MAME (2016) - 174", [], "0.174")
     ];
 
     internal static IReadOnlyList<CoreProfile> SupportedCores => Supported;
@@ -32,7 +34,12 @@ internal sealed record CoreProfile(string Id, string Name, string[] Extensions)
         }
     }
 
-    internal string PlayerPath => Path.Combine(AppContext.BaseDirectory, "Players", Id + "-player.exe");
+    internal static CoreProfile[] ArcadeCores => Supported.Where(core => core.MameVersion is not null).ToArray();
+    internal string PlayerPath => Path.Combine(AppContext.BaseDirectory, "Players",
+        MameVersion is null ? Id + "-player.exe" : "mame-player.exe");
+    internal string ArcadeDatabasePath => Path.Combine(AppContext.BaseDirectory, "Resources", "Mame", Id + ".zip");
+    internal string ArcadeCorePath => Path.Combine(AppContext.BaseDirectory, "Resources", "Mame", Id + ".dll");
+
     internal string LicensePath => Path.Combine(AppContext.BaseDirectory, "Resources", "Licenses", Id + ".txt");
 
     internal BiosProfile? BiosFor(string extension, ReadOnlySpan<byte> rom, string? model) =>
@@ -41,6 +48,9 @@ internal sealed record CoreProfile(string Id, string Name, string[] Extensions)
     internal IEnumerable<Setting> ReadSettings()
     {
         var path = Path.Combine(AppContext.BaseDirectory, "Players", Id + "-options.tsv");
+        if (MameVersion is not null && !File.Exists(path))
+            yield break;
+
         foreach (var line in File.ReadLines(path))
         {
             var columns = line.Split('\t');
@@ -84,6 +94,16 @@ internal sealed record CoreProfile(string Id, string Name, string[] Extensions)
                     or "default_joypad_type_p2" or "default_joypad_type_p3"
                     or "default_joypad_type_p4" or "default_joypad_type_p5"
                     or "show_advanced_input_settings")
+                    continue;
+            }
+            if (MameVersion is not null)
+            {
+                string key = columns[0][(columns[0].IndexOf('_') + 1)..];
+                if (key.StartsWith("softlist", StringComparison.Ordinal)
+                    || key.StartsWith("boot_", StringComparison.Ordinal)
+                    || key is "media_type" or "mame_paths_enable" or "saves" or "auto_save"
+                    or "read_config" or "write_config" or "cheats_enable" or "mouse_enable"
+                    or "lightgun_mode" or "lightgun_offscreen_mode" or "alternate_renderer" or "altres")
                     continue;
             }
             yield return new(columns[0], columns[1], columns[2], choices);

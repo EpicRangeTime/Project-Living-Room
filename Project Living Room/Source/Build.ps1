@@ -81,7 +81,7 @@ Invoke-BuildTool $cmakePath @(
 )
 $cores = 'mgba', 'nestopia', 'snes9x', 'stella', 'beetle-pce', 'beetle-pce-fast'
 $targets = $cores | ForEach-Object { "$_-player" }
-Invoke-BuildTool $cmakePath (@('--build', $nativeBuild, '--target') + $targets)
+Invoke-BuildTool $cmakePath (@('--build', $nativeBuild, '--target', 'mame-player') + $targets)
 
 New-Item -ItemType Directory -Path $playerOutput -Force | Out-Null
 foreach ($core in $cores) {
@@ -94,6 +94,21 @@ foreach ($core in $cores) {
         throw "$core option catalog generation exited with code $($process.ExitCode)"
     }
     Copy-Item -LiteralPath $player, $catalog -Destination $playerOutput
+}
+
+$mamePlayer = Join-Path $nativeBuild 'mame-player.exe'
+Copy-Item -LiteralPath $mamePlayer -Destination $playerOutput
+foreach ($revision in '289', '174') {
+    $dll = Join-Path $project "Build Resources\Mame\mame-$revision.dll"
+    if (Test-Path -LiteralPath $dll) {
+        $catalog = Join-Path $playerOutput "mame-$revision-options.tsv"
+        $process = Start-Process -FilePath $mamePlayer -ArgumentList @(
+            '--options', ('"{0}"' -f $catalog), ('"{0}"' -f $dll), "0.$revision"
+        ) -WindowStyle Hidden -Wait -PassThru
+        if ($process.ExitCode -ne 0) {
+            throw "The MAME DLL for revision 0.$revision could not be loaded or reports a different version."
+        }
+    }
 }
 
 Invoke-BuildTool 'dotnet' @('build', $solution, '--configuration', $Configuration)

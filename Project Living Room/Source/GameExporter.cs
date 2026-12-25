@@ -18,13 +18,19 @@ internal static class GameExporter
         if (string.Equals(output, core.PlayerPath, StringComparison.OrdinalIgnoreCase) ||
             string.Equals(output, Environment.ProcessPath, StringComparison.OrdinalIgnoreCase) ||
             string.Equals(output, source.ContainerPath, StringComparison.OrdinalIgnoreCase))
-            throw new ArgumentException("Choose a destination other than the builder, player template, or input file.");
+            throw new ArgumentException("Choose a destination other than the injector, player template, or input file.");
 
         string extension = source.Extension;
-        if (!core.Extensions.Contains(extension, StringComparer.OrdinalIgnoreCase))
+        bool arcade = core.MameVersion is not null;
+        if (arcade ? !source.IsArcadeSet : !core.Extensions.Contains(extension, StringComparer.OrdinalIgnoreCase))
             throw new InvalidDataException($"{core.Name} does not support this file type.");
 
-        byte[] rom = source.ReadBytes();
+        byte[] rom = arcade ? source.ReadArcadeBytes(core) : source.ReadBytes();
+        if (arcade)
+        {
+            settings["player.mameVersion"] = core.MameVersion!;
+            settings["player.arcadeSet"] = source.Title.ToLowerInvariant();
+        }
 
         byte[]? bios = null;
         if (biosPath is not null)
@@ -56,6 +62,8 @@ internal static class GameExporter
                 WriteResource(update, RawDataResource, 102, File.ReadAllBytes(core.LicensePath));
                 if (bios is not null)
                     WriteResource(update, RawDataResource, 103, bios);
+                if (arcade)
+                    WriteResource(update, RawDataResource, 104, File.ReadAllBytes(core.ArcadeCorePath));
                 if (icon is not null)
                 {
                     for (int i = 0; i < icon.Images.Length; i++)

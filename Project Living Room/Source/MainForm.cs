@@ -3,6 +3,10 @@ namespace ProjectLivingRoom;
 internal sealed class MainForm : Form
 {
     private readonly Label selection = new() { AutoSize = true, Padding = new(4, 1, 4, 1) };
+    private readonly Label arcadeWarning = new()
+    {
+        AutoSize = true, Padding = new(4, 2, 4, 2), ForeColor = Color.DarkRed, Visible = false
+    };
     private readonly ComboBox coreSelector = new()
     {
         DropDownStyle = ComboBoxStyle.DropDownList, DisplayMember = nameof(CoreProfile.Name),
@@ -47,6 +51,9 @@ internal sealed class MainForm : Form
     private readonly Button browseIcon = new() { Text = "Browse Icon…", AutoSize = true };
     private readonly Button clearIcon = new() { Text = "Remove", AutoSize = true, Enabled = false };
     private readonly ToolStripMenuItem open = new("Open ROM…") { ShortcutKeys = Keys.Control | Keys.O };
+    private readonly ToolStripMenuItem openArcade = new("Open Arcade ROM Set…");
+    private CancellationTokenSource? arcadeAudit;
+    private bool arcadeVerified;
     private readonly Dictionary<string, Control> editors = new(StringComparer.Ordinal);
     private readonly Dictionary<string, SessionSelections> rememberedSelections = new(StringComparer.Ordinal);
     private readonly Icon appIcon;
@@ -74,8 +81,10 @@ internal sealed class MainForm : Form
         var menu = new MenuStrip();
         var file = new ToolStripMenuItem("File");
         file.DropDownItems.Add(open);
+        file.DropDownItems.Add(openArcade);
+        openArcade.Click += (_, _) => OpenArcadeSet();
         menu.Items.Add(file);
-        menu.Items.Add(BuilderHelp.CreateMenu(this));
+        menu.Items.Add(InjectorHelp.CreateMenu(this));
         MainMenuStrip = menu;
         open.Click += (_, _) => OpenRom();
 
@@ -135,6 +144,8 @@ internal sealed class MainForm : Form
         coreSelectorRow.Controls.Add(new Label { Text = "Emulator", AutoSize = true, Anchor = AnchorStyles.Left });
         coreSelectorRow.Controls.Add(coreSelector);
         header.Controls.Add(coreSelectorRow, 0, 1);
+        header.Controls.Add(arcadeWarning, 0, 2);
+        header.SizeChanged += (_, _) => arcadeWarning.MaximumSize = new Size(Math.Max(header.Width - 12, 1), 0);
         foreground.Controls.Add(header, 0, 0);
         foreground.Controls.Add(settingsViewport, 0, 1);
         foreground.Controls.Add(biosPanel, 0, 2);
@@ -183,6 +194,7 @@ internal sealed class MainForm : Form
         base.Dispose(disposing);
         if (disposing)
         {
+            arcadeAudit?.Cancel();
             appIcon.Dispose();
             wallTexture?.Dispose();
             startupFont.Dispose();
@@ -205,6 +217,33 @@ internal sealed class MainForm : Form
         LoadRom(dialog.FileName);
     }
 
+    private void OpenArcadeSet()
+    {
+        using var dialog = new OpenFileDialog
+        {
+            Title = "Open Arcade ROM Set",
+            Filter = "MAME ROM-set ZIP (*.zip)|*.zip",
+            InitialDirectory = lastRomFolder ?? string.Empty,
+            CheckFileExists = true
+        };
+        if (dialog.ShowDialog(this) != DialogResult.OK)
+            return;
+
+        lastRomFolder = Path.GetDirectoryName(dialog.FileName);
+        try
+        {
+            if (!RomSource.IsZip(dialog.FileName))
+                throw new InvalidDataException("Choose a MAME ROM-set ZIP.");
+
+            LoadSource(RomSource.FromFile(dialog.FileName), CoreProfile.ArcadeCores);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException
+            or NotSupportedException or ArgumentException)
+        {
+            ShowError($"Could not open {Path.GetFileName(dialog.FileName)}.\n\n{error.Message}");
+        }
+    }
+
     private void LoadRom(string fileName)
     {
         try
@@ -221,30 +260,80 @@ internal sealed class MainForm : Form
                 return;
             }
 
-            var selectedCore = matches[0];
-            var coreSettings = selectedCore.ReadSettings().ToArray();
-            var header = selected.ReadHeader(BiosProfile.RomHeaderSize);
-            var outputPath = selected.DefaultOutputPath;
-
-            RememberSettings();
-            ClearSelection();
-            rom = selected;
-            romHeader = header;
-            ApplyCore(selectedCore, coreSettings, selected);
-            coreSelector.Items.AddRange(matches);
-            coreSelector.SelectedItem = selectedCore;
-            coreSelectorRow.Visible = matches.Length > 1;
-            browse.Enabled = true;
-            destination.Text = outputPath;
-            emptyState.Hide();
-            foreground.Show();
-            UpdateExport();
+            LoadSource(selected, matches);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException
             or NotSupportedException or ArgumentException)
         {
             ShowError($"Could not open {Path.GetFileName(fileName)}.\n\n{error.Message}");
         }
+    }
+
+    private void LoadSource(RomSource selected, CoreProfile[] matches)
+    {
+        var selectedCore = matches[0];
+        var coreSettings = selectedCore.ReadSettings().ToArray();
+        var header = selected.IsArcadeSet ? [] : selected.ReadHeader(BiosProfile.RomHeaderSize);
+        var outputPath = selected.DefaultOutputPath;
+
+        RememberSettings();
+        ClearSelection();
+        rom = selected;
+        romHeader = header;
+        ApplyCore(selectedCore, coreSettings, selected);
+        coreSelector.Items.AddRange(matches);
+        coreSelector.SelectedItem = selectedCore;
+        coreSelectorRow.Visible = matches.Length > 1;
+        browse.Enabled = true;
+        destination.Text = outputPath;
+        emptyState.Hide();
+        foreground.Show();
+        UpdateExport();
+        if (selected.IsArcadeSet)
+            _ = CheckArcadeSetAsync(selected, selectedCore);
+    }
+
+    private async Task CheckArcadeSetAsync(RomSource source, CoreProfile revision)
+    {
+        arcadeAudit?.Cancel();
+        using var request = new CancellationTokenSource();
+        arcadeAudit = request;
+        arcadeVerified = false;
+        arcadeWarning.Show();
+        arcadeWarning.ForeColor = SystemColors.ControlText;
+        arcadeWarning.Text = $"Checking the full non-merged ZIP against {revision.Name}…";
+        UpdateExport();
+
+        string? problem;
+        try
+        {
+            problem = await Task.Run(() => ArcadeAudit.Verify(source, revision, request.Token), request.Token);
+            if (problem is null && (!File.Exists(revision.ArcadeCorePath)
+                || !File.Exists(revision.PlayerPath) || !File.Exists(revision.LicensePath)))
+                problem = $"The set matches {revision.Name}, but its player files are missing. Reinstall the injector.";
+        }
+        catch (OperationCanceledException) when (request.IsCancellationRequested)
+        {
+            return;
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException
+            or NotSupportedException or System.Xml.XmlException or InvalidOperationException)
+        {
+            problem = $"Could not verify {revision.Name}. {error.Message}";
+        }
+        finally
+        {
+            if (ReferenceEquals(arcadeAudit, request))
+                arcadeAudit = null;
+        }
+
+        if (request.IsCancellationRequested || IsDisposed)
+            return;
+
+        arcadeVerified = problem is null;
+        arcadeWarning.Text = problem ?? $"Full non-merged ZIP verified for {revision.Name}.";
+        arcadeWarning.ForeColor = problem is null ? SystemColors.ControlText : Color.DarkRed;
+        UpdateExport();
     }
 
     private RomSource? SelectArchiveRom(string archivePath)
@@ -307,6 +396,8 @@ internal sealed class MainForm : Form
 
         RememberSettings();
         ApplyCore(selectedCore, coreSettings, selectedRom);
+        if (selectedRom.IsArcadeSet)
+            _ = CheckArcadeSetAsync(selectedRom, selectedCore);
     }
 
     private void ApplyCore(CoreProfile selectedCore, Setting[] coreSettings, RomSource selectedRom)
@@ -346,6 +437,10 @@ internal sealed class MainForm : Form
     private void ClearSelection()
     {
         core = null;
+        arcadeAudit?.Cancel();
+        arcadeAudit = null;
+        arcadeVerified = false;
+        arcadeWarning.Hide();
         coreSelector.Items.Clear();
         coreSelectorRow.Hide();
         rom = null;
@@ -502,11 +597,12 @@ internal sealed class MainForm : Form
         clearIcon.Enabled = false;
     }
 
-    private void UpdateExport() => export.Enabled = core is not null && !string.IsNullOrWhiteSpace(destination.Text);
+    private void UpdateExport() => export.Enabled = core is not null && open.Enabled
+        && (core.MameVersion is null || arcadeVerified) && !string.IsNullOrWhiteSpace(destination.Text);
 
     private async Task ExportAsync()
     {
-        if (core is null || rom is null)
+        if (core is null || rom is null || (rom.IsArcadeSet && !arcadeVerified))
             return;
 
         var selectedCore = core;
@@ -524,7 +620,7 @@ internal sealed class MainForm : Form
             var values = editors.ToDictionary(pair => pair.Key, pair => pair.Value.Text, StringComparer.Ordinal);
             string? selectedBios = biosPath.TextLength == 0 ? null : biosPath.Text;
             var selectedIcon = gameIcon;
-            export.Enabled = open.Enabled = browse.Enabled = destination.Enabled = false;
+            export.Enabled = open.Enabled = openArcade.Enabled = browse.Enabled = destination.Enabled = false;
             biosPanel.Enabled = false;
             iconPanel.Enabled = false;
             coreSelector.Enabled = false;
@@ -535,12 +631,19 @@ internal sealed class MainForm : Form
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException
             or System.ComponentModel.Win32Exception or NotSupportedException or InvalidDataException)
         {
+            if (selectedRom.IsArcadeSet && error is InvalidDataException)
+            {
+                arcadeVerified = false;
+                arcadeWarning.Text = error.Message;
+                arcadeWarning.ForeColor = Color.DarkRed;
+                arcadeWarning.Show();
+            }
             ShowError(error.Message);
         }
         finally
         {
             UseWaitCursor = false;
-            open.Enabled = browse.Enabled = destination.Enabled = true;
+            open.Enabled = openArcade.Enabled = browse.Enabled = destination.Enabled = true;
             biosPanel.Enabled = true;
             iconPanel.Enabled = true;
             coreSelector.Enabled = true;
