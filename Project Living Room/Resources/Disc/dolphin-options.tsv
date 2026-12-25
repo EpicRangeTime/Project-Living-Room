@@ -1,0 +1,5 @@
+dolphin_language	Core > System Language	1	1	0	2	3	4	5	6	7	8	9
+dolphin_efb_scale	Graphics > Settings > Internal Resolution	1	1	2	3	4	5	6	7	8	9	10	11	12
+dolphin_aspect_ratio	Graphics > Settings > Aspect Ratio	3	0	1	2	3	4	5	6
+dolphin_widescreen_hack	Graphics > Settings > Widescreen Hack	disabled	disabled	enabled
+dolphin_cpu_core	Core > CPU Core	1	0	1	5

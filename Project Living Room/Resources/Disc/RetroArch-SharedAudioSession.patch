@@ -1,0 +1,159 @@
+diff --git a/audio/common/mmdevice_common.c b/audio/common/mmdevice_common.c
+index be91d9d..774e3f8 100644
+--- a/audio/common/mmdevice_common.c
++++ b/audio/common/mmdevice_common.c
+@@ -358,7 +358,7 @@ void *mmdevice_init_device(const char *id, unsigned data_flow)
+    else
+    {
+       hr = _IMMDeviceEnumerator_GetDefaultAudioEndpoint(
+-            enumerator, data_flow, eConsole, &device);
++            enumerator, data_flow, data_flow == eRender ? eMultimedia : eConsole, &device);
+       if (FAILED(hr))
+       {
+          RARCH_ERR("[MMDevice] Failed to get default audio endpoint: %s.\n", mmdevice_hresult_name(hr));
+diff --git a/audio/drivers/wasapi.c b/audio/drivers/wasapi.c
+index 1e52afe..7a18c27 100644
+--- a/audio/drivers/wasapi.c
++++ b/audio/drivers/wasapi.c
+@@ -23,6 +23,7 @@
+ #include "../common/mmdevice_common.h"
+ #include "../common/mmdevice_common_inline.h"
+ #include "../common/wasapi.h"
++#include <audiopolicy.h>
+ 
+ #include "../audio_driver.h"
+ #ifdef HAVE_MICROPHONE
+@@ -34,6 +35,10 @@
+ /* Max time to wait before continuing */
+ #define WASAPI_TIMEOUT 256
+ 
++/* Match Project Living Room native players on the default multimedia endpoint. */
++static const GUID plr_audio_session =
++{0x30439a07, 0xdedd, 0x49aa, {0xbe, 0x35, 0xf6, 0x97, 0xb3, 0x87, 0xf8, 0x60}};
++
+ enum wasapi_flags
+ {
+    WASAPI_FLG_EXCLUSIVE = (1 << 0),
+@@ -382,12 +387,16 @@ error:
+ }
+ 
+ static IAudioClient *wasapi_init_client_sh(IMMDevice *device,
+-      bool *float_fmt, unsigned *rate, unsigned latency, unsigned channels)
++      bool *float_fmt, unsigned *rate, unsigned latency, unsigned channels,
++      const GUID *session)
+ {
+    WAVEFORMATEXTENSIBLE wf;
+    IAudioClient *client           = NULL;
+    settings_t *settings           = config_get_ptr();
+    unsigned sh_buffer_length      = settings->uints.audio_wasapi_sh_buffer_length;
++   DWORD flags                     = AUDCLNT_STREAMFLAGS_EVENTCALLBACK;
++   if (session)
++      flags |= AUDCLNT_STREAMFLAGS_CROSSPROCESS;
+    REFERENCE_TIME default_period  = 0;
+    REFERENCE_TIME buffer_duration = 0;
+    HRESULT hr                     = _IMMDevice_Activate(device,
+@@ -433,8 +442,7 @@ static IAudioClient *wasapi_init_client_sh(IMMDevice *device,
+    }
+ 
+    hr = _IAudioClient_Initialize(client, AUDCLNT_SHAREMODE_SHARED,
+-         AUDCLNT_STREAMFLAGS_EVENTCALLBACK,
+-         buffer_duration, 0, (WAVEFORMATEX*)&wf, NULL);
++         flags, buffer_duration, 0, (WAVEFORMATEX*)&wf, session);
+ 
+    if (hr == AUDCLNT_E_ALREADY_INITIALIZED)
+    {
+@@ -456,8 +464,7 @@ static IAudioClient *wasapi_init_client_sh(IMMDevice *device,
+       }
+ 
+       hr = _IAudioClient_Initialize(client, AUDCLNT_SHAREMODE_SHARED,
+-            AUDCLNT_STREAMFLAGS_EVENTCALLBACK,
+-            buffer_duration, 0, (WAVEFORMATEX*)&wf, NULL);
++            flags, buffer_duration, 0, (WAVEFORMATEX*)&wf, session);
+    }
+ 
+    if (FAILED(hr))
+@@ -486,7 +493,8 @@ error:
+ 
+ 
+ static IAudioClient *wasapi_init_client(IMMDevice *device, bool *exclusive,
+-      bool *float_fmt, unsigned *rate, unsigned latency, unsigned channels)
++      bool *float_fmt, unsigned *rate, unsigned latency, unsigned channels,
++      const GUID *session)
+ {
+    HRESULT hr;
+    IAudioClient *client;
+@@ -502,15 +510,15 @@ static IAudioClient *wasapi_init_client(IMMDevice *device, bool *exclusive,
+       if (!client)
+       {
+          RARCH_WARN("[WASAPI] Failed to initialize exclusive client, attempting shared client.\n");
+-         client = wasapi_init_client_sh(device, float_fmt, rate, latency, channels);
++         client = wasapi_init_client_sh(device, float_fmt, rate, latency, channels, session);
+          if (client)
+             *exclusive = false;
+       }
+    }
+    else
+    {
+-      client = wasapi_init_client_sh(device, float_fmt, rate, latency, channels);
+-      if (!client)
++      client = wasapi_init_client_sh(device, float_fmt, rate, latency, channels, session);
++      if (!client && !session)
+       {
+          RARCH_WARN("[WASAPI] Failed to initialize shared client, attempting exclusive client.\n");
+          client = wasapi_init_client_ex(device, float_fmt, rate, latency, channels);
+@@ -929,7 +937,7 @@ static void *wasapi_microphone_open_mic(void *driver_context, const char *device
+    }
+ 
+    mic->client = wasapi_init_client(mic->device,
+-      &mic->exclusive, &float_format, &rate, latency, 1);
++      &mic->exclusive, &float_format, &rate, latency, 1, NULL);
+    if (!mic->client)
+    {
+       RARCH_ERR("[WASAPI] Failed to open client for capture device \"%s\".\n", mic->device_name);
+@@ -1152,7 +1160,7 @@ static void *wasapi_init(const char *dev_id, unsigned rate, unsigned latency,
+    BYTE *dest                = NULL;
+    settings_t *settings      = config_get_ptr();
+    bool float_format         = settings->bools.audio_wasapi_float_format;
+-   bool exclusive_mode       = settings->bools.audio_wasapi_exclusive_mode;
++   bool exclusive_mode       = false;
+    bool audio_sync           = settings->bools.audio_sync;
+    unsigned sh_buffer_length = settings->uints.audio_wasapi_sh_buffer_length;
+    wasapi_t *w               = (wasapi_t*)calloc(1, sizeof(wasapi_t));
+@@ -1167,10 +1175,24 @@ static void *wasapi_init(const char *dev_id, unsigned rate, unsigned latency,
+       goto error;
+ 
+    if (!(w->client = wasapi_init_client(w->device,
+-         &exclusive_mode, &float_format, &rate, latency, 2)))
++         &exclusive_mode, &float_format, &rate, latency, 2, &plr_audio_session)))
+       goto error;
+    if (exclusive_mode)
+       w->flags              |= WASAPI_FLG_EXCLUSIVE;
++   {
++      IAudioSessionControl *session = NULL;
++      if (SUCCEEDED(_IAudioClient_GetService(w->client, IID_IAudioSessionControl,
++            (void**)&session)))
++      {
++#ifdef __cplusplus
++         session->SetDisplayName(L"Project Living Room", NULL);
++         session->Release();
++#else
++         session->lpVtbl->SetDisplayName(session, L"Project Living Room", NULL);
++         session->lpVtbl->Release(session);
++#endif
++      }
++   }
+ 
+    hr = _IAudioClient_GetBufferSize(w->client, &frame_count);
+    if (FAILED(hr))
+diff --git a/deps/SPIRV-Cross/spirv_cross_containers.hpp b/deps/SPIRV-Cross/spirv_cross_containers.hpp
+index 50513f4..e79b320 100644
+--- a/deps/SPIRV-Cross/spirv_cross_containers.hpp
++++ b/deps/SPIRV-Cross/spirv_cross_containers.hpp
+@@ -26,6 +26,7 @@
+ 
+ #include "spirv_cross_error_handling.hpp"
+ #include <algorithm>
++#include <exception>
+ #include <functional>
+ #include <iterator>
+ #include <limits>
