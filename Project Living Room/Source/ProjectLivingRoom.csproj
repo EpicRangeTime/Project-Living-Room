@@ -21,6 +21,8 @@
     <ItemGroup>
       <InjectorOutput Include="$(TargetDir)**/*" />
       <MameRuntime Include="$(MSBuildProjectDirectory)/../Build Resources/Mame/*.dll" />
+      <PlayerOutput Include="$(BaseIntermediateOutputPath)player/disc-player.exe"
+                    Condition="Exists('$(BaseIntermediateOutputPath)player/disc-player.exe')" />
       <PlayerOutput Include="$(BaseIntermediateOutputPath)player/mame-player.exe"
                     Condition="Exists('$(BaseIntermediateOutputPath)player/mame-player.exe')" />
       <PlayerOutput Include="$(BaseIntermediateOutputPath)player/mame-*-options.tsv" />
@@ -35,6 +37,10 @@
                     Condition="Exists('$(BaseIntermediateOutputPath)player/stella-player.exe') And Exists('$(BaseIntermediateOutputPath)player/stella-options.tsv')" />
       <PlayerOutput Include="$(BaseIntermediateOutputPath)player/beetle-pce-player.exe;$(BaseIntermediateOutputPath)player/beetle-pce-options.tsv"
                     Condition="Exists('$(BaseIntermediateOutputPath)player/beetle-pce-player.exe') And Exists('$(BaseIntermediateOutputPath)player/beetle-pce-options.tsv')" />
+      <PlayerOutput Include="$(BaseIntermediateOutputPath)player/genesis-plus-gx-player.exe;$(BaseIntermediateOutputPath)player/genesis-plus-gx-options.tsv"
+                    Condition="Exists('$(BaseIntermediateOutputPath)player/genesis-plus-gx-player.exe') And Exists('$(BaseIntermediateOutputPath)player/genesis-plus-gx-options.tsv')" />
+      <PlayerOutput Include="$(BaseIntermediateOutputPath)player/picodrive-player.exe;$(BaseIntermediateOutputPath)player/picodrive-options.tsv"
+                    Condition="Exists('$(BaseIntermediateOutputPath)player/picodrive-player.exe') And Exists('$(BaseIntermediateOutputPath)player/picodrive-options.tsv')" />
       <PlayerOutput Include="$(BaseIntermediateOutputPath)player/beetle-pce-fast-player.exe;$(BaseIntermediateOutputPath)player/beetle-pce-fast-options.tsv"
                     Condition="Exists('$(BaseIntermediateOutputPath)player/beetle-pce-fast-player.exe') And Exists('$(BaseIntermediateOutputPath)player/beetle-pce-fast-options.tsv')" />
     </ItemGroup>

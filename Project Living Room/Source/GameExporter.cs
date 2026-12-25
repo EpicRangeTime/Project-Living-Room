@@ -20,6 +20,15 @@ internal static class GameExporter
             string.Equals(output, source.ContainerPath, StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("Choose a destination other than the injector, player template, or input file.");
 
+        if (core.Disc)
+        {
+            if (!core.Supports(source.FileName) || source.EntryName is not null)
+                throw new InvalidDataException($"{core.Name} does not support this disc format.");
+            WriteGame(core, output, icon, _ => { },
+                path => DiscPackage.Append(path, core, source, settings, biosPath));
+            return;
+        }
+
         string extension = source.Extension;
         bool arcade = core.MameVersion is not null;
         if (arcade ? !source.IsArcadeSet : !core.Extensions.Contains(extension, StringComparer.OrdinalIgnoreCase))
@@ -45,6 +54,21 @@ internal static class GameExporter
         settings["player.extension"] = extension;
         var configuration = string.Join('\n', settings.Select(pair =>
             $"{pair.Key}\t{pair.Value.Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' ')}"));
+        WriteGame(core, output, icon, update =>
+        {
+            WriteResource(update, RawDataResource, 100, rom);
+            WriteResource(update, RawDataResource, 101, Encoding.UTF8.GetBytes(configuration));
+            WriteResource(update, RawDataResource, 102, File.ReadAllBytes(core.LicensePath));
+            if (bios is not null)
+                WriteResource(update, RawDataResource, 103, bios);
+            if (arcade)
+                WriteResource(update, RawDataResource, 104, File.ReadAllBytes(core.ArcadeCorePath));
+        });
+    }
+
+    private static void WriteGame(CoreProfile core, string output, GameIcon? icon, Action<IntPtr> resources,
+        Action<string>? append = null)
+    {
         var directory = Path.GetDirectoryName(output)!;
         var temporary = Path.Combine(directory, $".plr-{Guid.NewGuid():N}.exe");
         try
@@ -57,13 +81,7 @@ internal static class GameExporter
             bool committed = false;
             try
             {
-                WriteResource(update, RawDataResource, 100, rom);
-                WriteResource(update, RawDataResource, 101, Encoding.UTF8.GetBytes(configuration));
-                WriteResource(update, RawDataResource, 102, File.ReadAllBytes(core.LicensePath));
-                if (bios is not null)
-                    WriteResource(update, RawDataResource, 103, bios);
-                if (arcade)
-                    WriteResource(update, RawDataResource, 104, File.ReadAllBytes(core.ArcadeCorePath));
+                resources(update);
                 if (icon is not null)
                 {
                     for (int i = 0; i < icon.Images.Length; i++)
@@ -80,6 +98,7 @@ internal static class GameExporter
                 if (!committed)
                     EndUpdateResource(update, true);
             }
+            append?.Invoke(temporary);
             File.Move(temporary, output, overwrite: true);
         }
         finally

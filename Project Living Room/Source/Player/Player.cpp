@@ -632,6 +632,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         PLR_RETRO(retro_deinit)();
         return fail(PLR_CORE_NAME L" could not open the embedded ROM.");
     }
+#ifdef PLR_GENESIS_PLUS_GX
+    const unsigned padType = settings["player.segaPad"] == "3 button pad" ? 0 : 1;
+    PLR_RETRO(retro_set_controller_port_device)(0, RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_JOYPAD, padType));
+#endif
     PLR_RETRO(retro_get_system_av_info)(&gameFormat);
     image.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
     image.bmiHeader.biPlanes = 1;

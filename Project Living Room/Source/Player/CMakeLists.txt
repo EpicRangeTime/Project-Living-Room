@@ -19,6 +19,7 @@ include(Nestopia.cmake)
 include(Snes9x.cmake)
 include(Stella.cmake)
 include(BeetlePce.cmake)
+include(Sega.cmake)
 
 function(add_living_room_player target core display_name include_dir)
     add_executable(${target} WIN32 Player.cpp AudioOutput.cpp Gamepad.cpp PlayerVersion.rc)
@@ -40,6 +41,18 @@ add_living_room_player(stella-player stella_libretro Stella "${STELLA_SOURCE_DIR
 add_living_room_player(beetle-pce-player beetle_pce_libretro "Beetle PCE" "${BEETLE_PCE_SOURCE_DIR}/libretro-common/include")
 add_living_room_player(beetle-pce-fast-player beetle_pce_fast_libretro "Beetle PCE Fast" "${BEETLE_PCE_FAST_SOURCE_DIR}/libretro-common/include")
 
+add_living_room_player(genesis-plus-gx-player genesis_plus_gx_libretro "Genesis Plus GX" "${MGBA_SOURCE_DIR}/src/platform/libretro")
+target_compile_definitions(genesis-plus-gx-player PRIVATE PLR_GENESIS_PLUS_GX)
+add_living_room_player(picodrive-player picodrive_libretro PicoDrive "${MGBA_SOURCE_DIR}/src/platform/libretro")
+
 add_living_room_player(mame-player "" MAME "${MGBA_SOURCE_DIR}/src/platform/libretro")
 target_sources(mame-player PRIVATE ArcadeCore.cpp)
 target_compile_definitions(mame-player PRIVATE PLR_MAME)
+
+add_executable(disc-player WIN32 DiscPlayer.cpp PlayerVersion.rc)
+target_compile_features(disc-player PRIVATE cxx_std_20)
+target_compile_definitions(disc-player PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
+target_link_libraries(disc-player PRIVATE ole32 shell32 uuid)
+if(MINGW)
+    target_link_options(disc-player PRIVATE -static -municode)
+endif()

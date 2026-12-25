@@ -16,6 +16,18 @@ internal sealed class MainForm : Form
     {
         Dock = DockStyle.Top, AutoSize = true, WrapContents = false, Visible = false
     };
+    private readonly PresetStore presets;
+    private readonly ComboBox presetSelector = new()
+    {
+        DropDownStyle = ComboBoxStyle.DropDownList, Width = 265, AccessibleName = "Settings preset"
+    };
+    private readonly Button savePreset = new() { Text = "Save…", AutoSize = true };
+    private readonly Button loadPreset = new() { Text = "Load", AutoSize = true, Enabled = false };
+    private readonly Button deletePreset = new() { Text = "Delete", AutoSize = true, Enabled = false };
+    private readonly FlowLayoutPanel presetRow = new()
+    {
+        Dock = DockStyle.Top, AutoSize = true, WrapContents = false
+    };
     private readonly TableLayoutPanel foreground = new()
     {
         Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 6, Padding = new(12),
@@ -50,8 +62,7 @@ internal sealed class MainForm : Form
     private readonly TextBox iconPath = new() { Dock = DockStyle.Fill, ReadOnly = true, AccessibleName = "Optional icon image" };
     private readonly Button browseIcon = new() { Text = "Browse Icon…", AutoSize = true };
     private readonly Button clearIcon = new() { Text = "Remove", AutoSize = true, Enabled = false };
-    private readonly ToolStripMenuItem open = new("Open ROM…") { ShortcutKeys = Keys.Control | Keys.O };
-    private readonly ToolStripMenuItem openArcade = new("Open Arcade ROM Set…");
+    private readonly ToolStripMenuItem openRomMenu = new("&Open Rom");
     private CancellationTokenSource? arcadeAudit;
     private bool arcadeVerified;
     private readonly Dictionary<string, Control> editors = new(StringComparer.Ordinal);
@@ -63,12 +74,21 @@ internal sealed class MainForm : Form
     private RomSource? rom;
     private byte[] romHeader = [];
     private CoreProfile? core;
+    private readonly Dictionary<BiosProfile, string> playStationBios = [];
     private BiosProfile? biosProfile;
+    private Dictionary<BiosProfile, string>? SelectedBiosPaths =>
+        core?.Id is "swanstation" or "pcsx_rearmed" ? playStationBios : currentSelections?.BiosPaths;
     private SessionSelections? currentSelections;
     private GameIcon? gameIcon;
 
-    internal MainForm()
+    internal MainForm() : this(new PresetStore(Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Project Living Room", "Presets")))
     {
+    }
+
+    internal MainForm(PresetStore presets)
+    {
+        this.presets = presets;
         Text = "Project Living Room";
         using var iconResource = typeof(MainForm).Assembly.GetManifestResourceStream("ProjectLivingRoom.RCA.ico")!;
         appIcon = new Icon(iconResource);
@@ -79,14 +99,15 @@ internal sealed class MainForm : Form
         AutoScaleMode = AutoScaleMode.Dpi;
 
         var menu = new MenuStrip();
-        var file = new ToolStripMenuItem("File");
-        file.DropDownItems.Add(open);
-        file.DropDownItems.Add(openArcade);
-        openArcade.Click += (_, _) => OpenArcadeSet();
-        menu.Items.Add(file);
+        foreach (var system in RomSystem.Available)
+        {
+            var item = new ToolStripMenuItem(system.Name);
+            item.Click += (_, _) => OpenRom(system);
+            openRomMenu.DropDownItems.Add(item);
+        }
+        menu.Items.Add(openRomMenu);
         menu.Items.Add(InjectorHelp.CreateMenu(this));
         MainMenuStrip = menu;
-        open.Click += (_, _) => OpenRom();
 
         wallTexture = LoadWallTexture();
         var wall = new Panel
@@ -99,7 +120,7 @@ internal sealed class MainForm : Form
         emptyState.RowStyles.Add(new(SizeType.Percent, 100));
         emptyState.Controls.Add(new Label
         {
-            Text = "Open a ROM from the File menu.", AutoSize = true, Anchor = AnchorStyles.None,
+            Text = "Choose a system from Open Rom.", AutoSize = true, Anchor = AnchorStyles.None,
             Font = startupFont, BackColor = Color.White, Padding = new(14, 8, 14, 8)
         }, 0, 0);
         foreground.ColumnStyles.Add(new(SizeType.Percent, 100));
@@ -144,7 +165,13 @@ internal sealed class MainForm : Form
         coreSelectorRow.Controls.Add(new Label { Text = "Emulator", AutoSize = true, Anchor = AnchorStyles.Left });
         coreSelectorRow.Controls.Add(coreSelector);
         header.Controls.Add(coreSelectorRow, 0, 1);
-        header.Controls.Add(arcadeWarning, 0, 2);
+        presetRow.Controls.Add(new Label { Text = "Preset", AutoSize = true, Anchor = AnchorStyles.Left });
+        presetRow.Controls.Add(presetSelector);
+        presetRow.Controls.Add(savePreset);
+        presetRow.Controls.Add(loadPreset);
+        presetRow.Controls.Add(deletePreset);
+        header.Controls.Add(presetRow, 0, 2);
+        header.Controls.Add(arcadeWarning, 0, 3);
         header.SizeChanged += (_, _) => arcadeWarning.MaximumSize = new Size(Math.Max(header.Width - 12, 1), 0);
         foreground.Controls.Add(header, 0, 0);
         foreground.Controls.Add(settingsViewport, 0, 1);
@@ -161,6 +188,10 @@ internal sealed class MainForm : Form
         Controls.Add(menu);
 
         coreSelector.SelectedIndexChanged += (_, _) => ChangeCore();
+        presetSelector.SelectedIndexChanged += (_, _) => UpdatePresetActions();
+        savePreset.Click += (_, _) => SavePreset();
+        loadPreset.Click += (_, _) => LoadPreset();
+        deletePreset.Click += (_, _) => DeletePreset();
         browse.Click += (_, _) => BrowseDestination();
         browseBios.Click += (_, _) => BrowseBios();
         clearBios.Click += (_, _) => SetBiosSelection(null);
@@ -201,12 +232,22 @@ internal sealed class MainForm : Form
         }
     }
 
-    private void OpenRom()
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+    {
+        if (keyData != (Keys.Control | Keys.O) || !openRomMenu.Enabled)
+            return base.ProcessCmdKey(ref msg, keyData);
+
+        openRomMenu.Select();
+        openRomMenu.ShowDropDown();
+        return true;
+    }
+
+    private void OpenRom(RomSystem system)
     {
         using var dialog = new OpenFileDialog
         {
-            Title = "Open ROM",
-            Filter = CoreProfile.RomFilter,
+            Title = $"Open ROM for {system.Name}",
+            Filter = system.Filter,
             InitialDirectory = lastRomFolder ?? string.Empty,
             CheckFileExists = true
         };
@@ -214,51 +255,31 @@ internal sealed class MainForm : Form
             return;
 
         lastRomFolder = Path.GetDirectoryName(dialog.FileName);
-        LoadRom(dialog.FileName);
+        LoadRom(dialog.FileName, system);
     }
 
-    private void OpenArcadeSet()
-    {
-        using var dialog = new OpenFileDialog
-        {
-            Title = "Open Arcade ROM Set",
-            Filter = "MAME ROM-set ZIP (*.zip)|*.zip",
-            InitialDirectory = lastRomFolder ?? string.Empty,
-            CheckFileExists = true
-        };
-        if (dialog.ShowDialog(this) != DialogResult.OK)
-            return;
-
-        lastRomFolder = Path.GetDirectoryName(dialog.FileName);
-        try
-        {
-            if (!RomSource.IsZip(dialog.FileName))
-                throw new InvalidDataException("Choose a MAME ROM-set ZIP.");
-
-            LoadSource(RomSource.FromFile(dialog.FileName), CoreProfile.ArcadeCores);
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException
-            or NotSupportedException or ArgumentException)
-        {
-            ShowError($"Could not open {Path.GetFileName(dialog.FileName)}.\n\n{error.Message}");
-        }
-    }
-
-    private void LoadRom(string fileName)
+    private void LoadRom(string fileName, RomSystem system)
     {
         try
         {
-            var selected = RomSource.IsZip(fileName) ? SelectArchiveRom(fileName) : RomSource.FromFile(fileName);
+            if (system.IsArcade)
+            {
+                if (!RomSource.IsZip(fileName))
+                    throw new InvalidDataException("Choose a MAME ROM-set ZIP.");
+
+                LoadSource(RomSource.FromFile(fileName), system.Cores);
+                return;
+            }
+
+            var selected = !system.IsDisc && RomSource.IsZip(fileName) ? SelectArchiveRom(fileName, system) : RomSource.FromFile(fileName);
             if (selected is null)
                 return;
 
-            var matches = CoreProfile.ForPath(selected.FileName);
+            var matches = system.Supports(selected.FileName)
+                ? system.Cores.Where(core => core.Supports(selected.FileName)).ToArray()
+                : [];
             if (matches.Length == 0)
-            {
-                MessageBox.Show(this, "No emulator available for this type of file", Text,
-                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return;
-            }
+                throw new InvalidDataException($"No emulator available for this type of file on {system.Name}.");
 
             LoadSource(selected, matches);
         }
@@ -269,12 +290,16 @@ internal sealed class MainForm : Form
         }
     }
 
+
     private void LoadSource(RomSource selected, CoreProfile[] matches)
     {
         var selectedCore = matches[0];
         var coreSettings = selectedCore.ReadSettings().ToArray();
-        var header = selected.IsArcadeSet ? [] : selected.ReadHeader(BiosProfile.RomHeaderSize);
+        var header = selected.IsArcadeSet || selectedCore.Disc ? [] : selected.ReadHeader(BiosProfile.RomHeaderSize);
         var outputPath = selected.DefaultOutputPath;
+
+        if (selectedCore.Disc)
+            _ = DiscContent.GetFiles(selected, selectedCore);
 
         RememberSettings();
         ClearSelection();
@@ -336,11 +361,11 @@ internal sealed class MainForm : Form
         UpdateExport();
     }
 
-    private RomSource? SelectArchiveRom(string archivePath)
+    private RomSource? SelectArchiveRom(string archivePath, RomSystem system)
     {
-        var candidates = RomSource.FindInZip(archivePath);
+        var candidates = RomSource.FindInZip(archivePath, system);
         if (candidates.Length == 0)
-            throw new InvalidDataException("The ZIP archive contains no supported cartridge ROMs up to 32 MiB.");
+            throw new InvalidDataException($"The ZIP archive contains no {system.Name} cartridge ROMs up to 32 MiB.");
         if (candidates.Length == 1)
             return candidates[0];
 
@@ -418,6 +443,136 @@ internal sealed class MainForm : Form
             AddSetting(option);
         settings.ResumeLayout();
         RefreshBiosProfile();
+        try
+        {
+            ShowPresets(presets.Read(core.Id).Keys);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            ShowPresets([]);
+            ShowError($"Could not read settings presets for {core.Name}.\n\n{error.Message}");
+        }
+    }
+
+    private void ShowPresets(IEnumerable<string> names, string? selectedName = null)
+    {
+        presetSelector.Items.Clear();
+        presetSelector.Items.AddRange(names.Order(StringComparer.CurrentCultureIgnoreCase).ToArray());
+        presetSelector.SelectedItem = selectedName;
+        if (presetSelector.SelectedIndex < 0 && presetSelector.Items.Count > 0)
+            presetSelector.SelectedIndex = 0;
+        UpdatePresetActions();
+    }
+
+    private void UpdatePresetActions() => loadPreset.Enabled = deletePreset.Enabled = presetSelector.SelectedIndex >= 0;
+
+    private void SavePreset()
+    {
+        if (core is null || PromptPresetName() is not string name)
+            return;
+
+        var values = editors.Where(pair => pair.Key != "player.title")
+            .ToDictionary(pair => pair.Key, pair => pair.Value.Text, StringComparer.Ordinal);
+        try
+        {
+            ShowPresets(presets.Save(core.Id, name, values), name);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            ShowError($"Could not save the settings preset.\n\n{error.Message}");
+        }
+    }
+
+    private string? PromptPresetName()
+    {
+        using var dialog = new Form
+        {
+            Text = "Save Settings Preset", Icon = Icon, ShowInTaskbar = false,
+            StartPosition = FormStartPosition.CenterParent, FormBorderStyle = FormBorderStyle.FixedDialog,
+            MinimizeBox = false, MaximizeBox = false, AutoScaleMode = AutoScaleMode.Dpi,
+            ClientSize = new Size(350, 110)
+        };
+        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new(8), ColumnCount = 1 };
+        var name = new TextBox
+        {
+            Dock = DockStyle.Top, AccessibleName = "Preset name", Text = presetSelector.SelectedItem as string ?? ""
+        };
+        var save = new Button
+        {
+            Text = "Save", AutoSize = true, DialogResult = DialogResult.OK,
+            Enabled = !string.IsNullOrWhiteSpace(name.Text)
+        };
+        var cancel = new Button { Text = "Cancel", AutoSize = true, DialogResult = DialogResult.Cancel };
+        var buttons = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft, AutoSize = true
+        };
+        buttons.Controls.AddRange([cancel, save]);
+        layout.Controls.Add(new Label { Text = "Preset name", AutoSize = true }, 0, 0);
+        layout.Controls.Add(name, 0, 1);
+        layout.Controls.Add(buttons, 0, 2);
+        dialog.Controls.Add(layout);
+        dialog.AcceptButton = save;
+        dialog.CancelButton = cancel;
+        name.TextChanged += (_, _) => save.Enabled = !string.IsNullOrWhiteSpace(name.Text);
+        dialog.ActiveControl = name;
+        name.SelectAll();
+        return dialog.ShowDialog(this) == DialogResult.OK ? name.Text.Trim() : null;
+    }
+
+    private void LoadPreset()
+    {
+        if (core is null || presetSelector.SelectedItem is not string name)
+            return;
+
+        try
+        {
+            var catalog = presets.Read(core.Id);
+            if (!catalog.TryGetValue(name, out var values))
+            {
+                ShowPresets(catalog.Keys);
+                ShowError($"The settings preset \"{name}\" is no longer available.");
+                return;
+            }
+
+            foreach (var (key, value) in values)
+            {
+                if (key == "player.title" || !editors.TryGetValue(key, out var editor))
+                    continue;
+                if (editor is ComboBox list)
+                {
+                    if (list.Items.Contains(value))
+                        list.SelectedItem = value;
+                }
+                else
+                {
+                    editor.Text = value;
+                }
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            ShowError($"Could not load the settings preset.\n\n{error.Message}");
+        }
+    }
+
+    private void DeletePreset()
+    {
+        if (core is not { } selectedCore || presetSelector.SelectedItem is not string name)
+            return;
+
+        if (MessageBox.Show(this, $"Delete the preset \"{name}\" for {selectedCore.Name}?", "Delete Settings Preset",
+            MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+            return;
+
+        try
+        {
+            ShowPresets(presets.Delete(selectedCore.Id, name));
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            ShowError($"Could not delete the settings preset.\n\n{error.Message}");
+        }
     }
 
     private void RememberSettings()
@@ -443,6 +598,7 @@ internal sealed class MainForm : Form
         arcadeWarning.Hide();
         coreSelector.Items.Clear();
         coreSelectorRow.Hide();
+        ShowPresets([]);
         rom = null;
         romHeader = [];
         currentSelections = null;
@@ -496,21 +652,22 @@ internal sealed class MainForm : Form
         }, 0, row);
         settings.Controls.Add(editor, 1, row);
         editors.Add(setting.Key, editor);
-        if (setting.Key == "mgba_gb_model")
+        if (setting.Key is "mgba_gb_model" or "player.psxRegion")
             editor.TextChanged += (_, _) => RefreshBiosProfile();
     }
 
     private void RefreshBiosProfile()
     {
         var profile = rom is null ? null : core?.BiosFor(rom.Extension, romHeader,
-            editors.GetValueOrDefault("mgba_gb_model")?.Text);
+            editors.GetValueOrDefault(core.Disc ? "player.psxRegion" : "mgba_gb_model")?.Text);
         if (profile != biosProfile)
             biosPath.Text = profile is null ? string.Empty
-                : currentSelections?.BiosPaths.GetValueOrDefault(profile) ?? string.Empty;
+                : SelectedBiosPaths?.GetValueOrDefault(profile) ?? string.Empty;
         biosProfile = profile;
         biosPanel.Visible = profile is not null;
         if (profile is not null)
-            biosLabel.Text = $"BIOS for {profile.Model} (optional)";
+            biosLabel.Text = $"BIOS for {profile.Model} ({(core?.Id == "swanstation" ? "required" : "optional")})";
+        UpdateExport();
     }
 
     private void BrowseBios()
@@ -541,14 +698,15 @@ internal sealed class MainForm : Form
 
     private void SetBiosSelection(string? path)
     {
-        if (currentSelections is null || biosProfile is null)
+        if (SelectedBiosPaths is not { } savedPaths || biosProfile is null)
             return;
 
         if (path is null)
-            currentSelections.BiosPaths.Remove(biosProfile);
+            savedPaths.Remove(biosProfile);
         else
-            currentSelections.BiosPaths[biosProfile] = path;
+            savedPaths[biosProfile] = path;
         biosPath.Text = path ?? string.Empty;
+        UpdateExport();
     }
 
     private void BrowseDestination()
@@ -597,8 +755,9 @@ internal sealed class MainForm : Form
         clearIcon.Enabled = false;
     }
 
-    private void UpdateExport() => export.Enabled = core is not null && open.Enabled
-        && (core.MameVersion is null || arcadeVerified) && !string.IsNullOrWhiteSpace(destination.Text);
+    private void UpdateExport() => export.Enabled = core is not null && openRomMenu.Enabled
+        && (core.MameVersion is null || arcadeVerified)
+        && (core.Id != "swanstation" || biosPath.TextLength != 0) && !string.IsNullOrWhiteSpace(destination.Text);
 
     private async Task ExportAsync()
     {
@@ -620,10 +779,10 @@ internal sealed class MainForm : Form
             var values = editors.ToDictionary(pair => pair.Key, pair => pair.Value.Text, StringComparer.Ordinal);
             string? selectedBios = biosPath.TextLength == 0 ? null : biosPath.Text;
             var selectedIcon = gameIcon;
-            export.Enabled = open.Enabled = openArcade.Enabled = browse.Enabled = destination.Enabled = false;
+            export.Enabled = openRomMenu.Enabled = browse.Enabled = destination.Enabled = false;
             biosPanel.Enabled = false;
             iconPanel.Enabled = false;
-            coreSelector.Enabled = false;
+            coreSelector.Enabled = presetRow.Enabled = false;
             UseWaitCursor = true;
             await Task.Run(() => GameExporter.Export(selectedCore, selectedRom, output, values, selectedBios, selectedIcon));
             MessageBox.Show(this, $"Created:\n{output}", Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -643,10 +802,10 @@ internal sealed class MainForm : Form
         finally
         {
             UseWaitCursor = false;
-            open.Enabled = openArcade.Enabled = browse.Enabled = destination.Enabled = true;
+            openRomMenu.Enabled = browse.Enabled = destination.Enabled = true;
             biosPanel.Enabled = true;
             iconPanel.Enabled = true;
-            coreSelector.Enabled = true;
+            coreSelector.Enabled = presetRow.Enabled = true;
             UpdateExport();
         }
     }

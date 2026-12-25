@@ -1,0 +1,100 @@
+PicoDrive
+Dave (fdave), notaz, irixxxx, and contributors
+Core source: https://github.com/libretro/picodrive/tree/dbdec263599e9aed2a845899ee7e2c32ee74ef0c
+Source archive: PicoDrive-source.zip
+Player source and build files: https://github.com/EpicRangeTime/Project-Living-Room
+
+notaz
+core, 32X emulation, CD code, ARM asm renderers, dynamic recompilers,
+Pandora, GPH device, PSP, Gizmondo ports, CPU core hacks
+lots of additional coding (see changeLog).
+Homepage: http://notaz.gp2x.de/
+
+irixxxx
+improvements to dynamic recompilers, 32X emulation, ARM asm, sound, VDP,
+platforms (GPH, PSP, generic linux), added SG-1000 and Game Gear support,
+fixed a lot of bugs (and probably added more new bugs), cleaned up stuff,
+probably more that I've already forgotten.
+
+fDave
+project starter
+Cyclone 68000 core and PicoDrive core itself
+
+Chui
+FAME/C 68k interpreter core
+(based on C68K by Stephane Dallongeville)
+
+Stephane Dallongeville (written), NJ (optimized)
+CZ80 Z80 interpreter core
+
+Reesy & FluBBa
+DrZ80, the Z80 interpreter written in ARM assembly.
+Homepage: http://reesy.gp32x.de/ (defunct)
+
+Tatsuyuki Satoh, Jarek Burczynski, MAME development
+software implementation of Yamaha FM sound generator
+
+MAME development
+Texas Instruments SN76489 / SN76496 programmable tone/noise generator
+Homepage: http://www.mame.net/
+
+Eke-Eke
+CD graphics processor and CD controller implementation (from Genesis Plus GX)
+
+Additional thanks
+-----------------
+
+* Charles MacDonald (http://cgfm2.emuviews.com/) for old but still very useful
+  info about genesis hardware.
+* Steve Snake for all that he has done for Genesis emulation scene.
+* Stephane Dallongeville for writing Gens and making it open source.
+* Tasco Deluxe for his reverse engineering work on SVP and some mappers.
+* Bart Trzynadlowski for his SSFII and 68000 docs.
+* Haze for his research (http://mamedev.emulab.it/haze/).
+* Lordus, Exophase and Rokas for various ideas.
+* Nemesis for his YM2612, VDP research and docs.
+* Eke-Eke for sharing the knowledge and his work on Genesis Plus GX.
+* Many posters at spritesmind.net forums for valuable information.
+* Mark and Jean-loup for zlib library.
+* ketchupgun for the skin.
+* GP2X specific help: rlyeh, Squidge, Dzz, A_SN, Alex and GP32X posters.
+* Gizmondo code: Kingcdr, Reesy, jens.l (for the device itself)
+* Hardware: craigix (GP2X), EvilDragon (Wiz, Caanoo, Pandora, ...)
+  and jens.l (Gizmondo)
+* Paul Cercueil for OpenDingux port.
+* Inder for some graphics.
+* squarepusher for some libretro fixes
+* Hiroshica for support of japanese Mark-III extended YM2413 sound
+* Anyone else I forgot. Let me know if it's you.
+
+
+
+ Redistribution and use of this code or any derivative works are permitted
+ provided that the following conditions are met:
+
+ * Redistributions may not be sold, nor may they be used in a commercial
+ product or activity.
+
+ * Redistributions that are modified from the original source must include the
+ complete source code, including the source code for all components used by a
+ binary built from the modified sources. However, as a special exception, the
+ source code distributed need not include anything that is normally distributed
+ (in either source or binary form) with the major components (compiler, kernel,
+ and so on) of the operating system on which the executable runs, unless that
+ component itself accompanies the executable.
+
+ * Redistributions must reproduce the above copyright notice, this list of
+ conditions and the following disclaimer in the documentation and/or other
+ materials provided with the distribution.
+
+ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+ AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+ IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE
+ LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+ CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+ SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+ INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+ CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+ POSSIBILITY OF SUCH DAMAGE.

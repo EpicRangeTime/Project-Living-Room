@@ -12,6 +12,13 @@ internal sealed record BiosProfile(string FileName, string Model, int Size, stri
     private static readonly BiosProfile GameBoyAdvance = new("gba_bios.bin", "Game Boy Advance", 16384, "A860E8C0B6D573D191E4EC7DB1B1E4F6");
     private static readonly BiosProfile SuperGameBoy = new("sgb_bios.bin", "Super Game Boy", 256, "D574D4F9C12F305074798F54C091A8B4");
 
+    internal static BiosProfile ForPlayStation(string? region) => region switch
+    {
+        "Japan" => new("scph5500.bin", "PlayStation Japan (SCPH-5500)", 524288, "8DD7D5296A650FAC7319BCE665A6A53C"),
+        "Europe" => new("scph5502.bin", "PlayStation Europe (SCPH-5502)", 524288, "32736F17079D0B2B7024407C39BD3050"),
+        _ => new("scph5501.bin", "PlayStation North America (SCPH-5501)", 524288, "490F666E1AFB15B7362B406ED1CEA246")
+    };
+
     internal static BiosProfile ForMgba(string extension, ReadOnlySpan<byte> rom, string? model)
     {
         if (string.Equals(extension, ".gba", StringComparison.OrdinalIgnoreCase))
