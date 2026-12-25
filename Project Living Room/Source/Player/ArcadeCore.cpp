@@ -41,7 +41,9 @@ bool hasVersion(std::string_view expected)
     if (expected.empty() || !info.library_version)
         return false;
 
-    const std::string_view version(info.library_version);
+    std::string_view version(info.library_version);
+    while (version.starts_with(' '))
+        version.remove_prefix(1);
     return version == expected || (version.starts_with(expected) && version[expected.size()] == ' ');
 }
 

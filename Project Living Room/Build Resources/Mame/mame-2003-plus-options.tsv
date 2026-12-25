@@ -1,0 +1,6 @@
+mame2003-plus_digital_joy_centering	Center Joystick Axis for Digital Controls	enabled	enabled	disabled
+mame2003-plus_sample_rate	Sample Rate	48000	48000	8000	11025	22050	30000	44100
+mame2003-plus_brightness	Brightness	1.0	1.0	0.2	0.3	0.4	0.5	0.6	0.7	0.8	0.9	1.1	1.2	1.3	1.4	1.5	1.6	1.7	1.8	1.9	2.0
+mame2003-plus_gamma	Gamma Correction	1.0	1.0	0.5	0.6	0.7	0.8	0.9	1.1	1.2	1.3	1.4	1.5	1.6	1.7	1.8	1.9	2.0
+mame2003-plus_tate_mode	TATE Mode	disabled	disabled	enabled
+mame2003-plus_frameskip	Frameskip	disabled	disabled	1	2	3	4	5	6	7	8	9	10	11

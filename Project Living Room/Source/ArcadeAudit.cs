@@ -34,17 +34,23 @@ internal static class ArcadeAudit
         var requirements = new List<XElement>();
         var visited = new HashSet<string>(StringComparer.Ordinal);
         bool needsDisk = false;
-        void Collect(XElement driver)
+        void Collect(XElement driver, string? inheritedBios = null)
         {
             if (!visited.Add((string)driver.Attribute("name")!))
                 return;
             var biosSets = driver.Elements("biosset").ToArray();
-            var defaultBios = (string?)(biosSets.FirstOrDefault(bios => Flag(bios, "default"))
+            var defaultBios = biosSets.Any(bios => (string?)bios.Attribute("name") == inheritedBios)
+                ? inheritedBios : (string?)(biosSets.FirstOrDefault(bios => Flag(bios, "default"))
                 ?? biosSets.FirstOrDefault())?.Attribute("name");
             bool Required(XElement item) => !Flag(item, "optional") && (string?)item.Attribute("status") != "nodump"
                 && (item.Attribute("bios") is null || (string?)item.Attribute("bios") == defaultBios);
             needsDisk |= driver.Elements("disk").Any(Required);
             requirements.AddRange(driver.Elements("rom").Where(Required));
+            // The 2003-Plus DAT names board BIOS archives as non-runnable ROM parents.
+            if (core.Id == "mame-2003-plus" && (string?)driver.Attribute("romof") is string parent
+                && devices.TryGetValue(parent, out var biosResource))
+                Collect(biosResource, defaultBios);
+
             foreach (var reference in driver.Elements("device_ref"))
             {
                 if ((string?)reference.Attribute("name") is string name && devices.TryGetValue(name, out var device))
@@ -158,7 +164,8 @@ internal static class ArcadeAudit
                 else if (reader.Name is "machine" or "game")
                 {
                     var name = reader.GetAttribute("name");
-                    bool isDevice = reader.GetAttribute("isdevice") == "yes";
+                    bool isDevice = reader.GetAttribute("isdevice") == "yes"
+                        || (core.Id == "mame-2003-plus" && reader.GetAttribute("runnable") == "no");
                     if (name == setName || isDevice)
                     {
                         using var subtree = reader.ReadSubtree();

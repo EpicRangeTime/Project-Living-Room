@@ -98,15 +98,21 @@ foreach ($core in $cores) {
 
 $mamePlayer = Join-Path $nativeBuild 'mame-player.exe'
 Copy-Item -LiteralPath $mamePlayer -Destination $playerOutput
-foreach ($revision in '289', '174') {
+$mameCores = [ordered]@{ '289' = '0.289'; '174' = '0.174'; '2003-plus' = 'b713018' }
+foreach ($revision in $mameCores.Keys) {
+    $version = $mameCores[$revision]
     $dll = Join-Path $project "Build Resources\Mame\mame-$revision.dll"
     if (Test-Path -LiteralPath $dll) {
         $catalog = Join-Path $playerOutput "mame-$revision-options.tsv"
         $process = Start-Process -FilePath $mamePlayer -ArgumentList @(
-            '--options', ('"{0}"' -f $catalog), ('"{0}"' -f $dll), "0.$revision"
+            '--options', ('"{0}"' -f $catalog), ('"{0}"' -f $dll), $version
         ) -WindowStyle Hidden -Wait -PassThru
         if ($process.ExitCode -ne 0) {
-            throw "The MAME DLL for revision 0.$revision could not be loaded or reports a different version."
+            throw "The MAME DLL for revision $version could not be loaded or reports a different version."
+        }
+        if ($revision -eq '2003-plus') {
+            # This core registers options only after a ROM is loaded.
+            Copy-Item -LiteralPath (Join-Path $project 'Build Resources\Mame\mame-2003-plus-options.tsv') -Destination $catalog
         }
     }
 }

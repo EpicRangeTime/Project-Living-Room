@@ -13,7 +13,8 @@ internal sealed record CoreProfile(string Id, string Name, string[] Extensions, 
         new("beetle-pce", "Beetle PCE", [".pce", ".sgx"]),
         new("beetle-pce-fast", "Beetle PCE Fast", [".pce"]),
         new("mame-289", "MAME (Current) - 289", [], "0.289"),
-        new("mame-174", "MAME (2016) - 174", [], "0.174")
+        new("mame-174", "MAME (2016) - 174", [], "0.174"),
+        new("mame-2003-plus", "MAME 2003-Plus - 0.78+ (b713018)", [], "b713018")
     ];
 
     internal static IReadOnlyList<CoreProfile> SupportedCores => Supported;

@@ -10,7 +10,7 @@ internal sealed class MainForm : Form
     private readonly ComboBox coreSelector = new()
     {
         DropDownStyle = ComboBoxStyle.DropDownList, DisplayMember = nameof(CoreProfile.Name),
-        Width = 200, AccessibleName = "Emulator"
+        Width = 265, AccessibleName = "Emulator"
     };
     private readonly FlowLayoutPanel coreSelectorRow = new()
     {

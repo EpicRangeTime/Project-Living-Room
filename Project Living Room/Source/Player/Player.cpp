@@ -157,7 +157,8 @@ bool environment(unsigned command, void* data) {
         return true;
     case RETRO_ENVIRONMENT_SET_PIXEL_FORMAT: {
         const auto requested = *static_cast<retro_pixel_format*>(data);
-        if (requested != RETRO_PIXEL_FORMAT_RGB565 && requested != RETRO_PIXEL_FORMAT_XRGB8888)
+        if (requested != RETRO_PIXEL_FORMAT_RGB565 && requested != RETRO_PIXEL_FORMAT_XRGB8888
+            && requested != RETRO_PIXEL_FORMAT_0RGB1555)
             return false;
         pixelFormat = requested;
         return true;
@@ -285,49 +286,44 @@ std::vector<uint32_t> pixels;
 HWND gameWindow = nullptr;
 bool bufferedPainting = false;
 
+uint32_t expandPixel(uint16_t color) {
+    const bool rgb565 = pixelFormat == RETRO_PIXEL_FORMAT_RGB565;
+    const uint32_t red = ((color >> (rgb565 ? 11 : 10)) & 31) * 255 / 31;
+    const uint32_t green = rgb565 ? ((color >> 5) & 63) * 255 / 63 : ((color >> 5) & 31) * 255 / 31;
+    const uint32_t blue = (color & 31) * 255 / 31;
+    return (red << 16) | (green << 8) | blue;
+}
+
 void video(const void* data, unsigned width, unsigned height, size_t pitch) {
     if (!data)
         return;
+
+    unsigned rotation = 0;
 #ifdef PLR_MAME
-    if (arcadeRotation != 0 && pixelFormat == RETRO_PIXEL_FORMAT_XRGB8888) {
-        const unsigned rotatedWidth = arcadeRotation % 2 ? height : width;
-        const unsigned rotatedHeight = arcadeRotation % 2 ? width : height;
-        image.bmiHeader.biWidth = static_cast<LONG>(rotatedWidth);
-        image.bmiHeader.biHeight = -static_cast<LONG>(rotatedHeight);
-        pixels.resize(static_cast<size_t>(rotatedWidth) * rotatedHeight);
-        for (unsigned y = 0; y < height; ++y) {
-            const auto row = reinterpret_cast<const uint32_t*>(static_cast<const char*>(data) + y * pitch);
-            for (unsigned x = 0; x < width; ++x) {
-                size_t destination;
-                if (arcadeRotation == 1)
-                    destination = (width - 1 - x) * static_cast<size_t>(rotatedWidth) + y;
-                else if (arcadeRotation == 2)
-                    destination = (height - 1 - y) * static_cast<size_t>(rotatedWidth) + width - 1 - x;
-                else
-                    destination = x * static_cast<size_t>(rotatedWidth) + height - 1 - y;
-                pixels[destination] = row[x];
-            }
-        }
-        InvalidateRect(gameWindow, nullptr, FALSE);
-        return;
-    }
+    rotation = arcadeRotation;
 #endif
-    image.bmiHeader.biWidth = static_cast<LONG>(width);
-    image.bmiHeader.biHeight = -static_cast<LONG>(height);
-    pixels.resize(static_cast<size_t>(width) * height);
+    const unsigned outputWidth = rotation % 2 ? height : width;
+    const unsigned outputHeight = rotation % 2 ? width : height;
+    image.bmiHeader.biWidth = static_cast<LONG>(outputWidth);
+    image.bmiHeader.biHeight = -static_cast<LONG>(outputHeight);
+    pixels.resize(static_cast<size_t>(outputWidth) * outputHeight);
     for (unsigned y = 0; y < height; ++y) {
-        const auto rawRow = static_cast<const char*>(data) + y * pitch;
-        if (pixelFormat == RETRO_PIXEL_FORMAT_XRGB8888) {
-            std::memcpy(pixels.data() + y * width, rawRow, width * sizeof(uint32_t));
+        const auto row = static_cast<const char*>(data) + y * pitch;
+        if (rotation == 0 && pixelFormat == RETRO_PIXEL_FORMAT_XRGB8888) {
+            std::memcpy(pixels.data() + y * width, row, width * sizeof(uint32_t));
             continue;
         }
-        const auto row = reinterpret_cast<const uint16_t*>(rawRow);
         for (unsigned x = 0; x < width; ++x) {
-            const uint16_t color = row[x];
-            const uint32_t red = (color >> 11) * 255 / 31;
-            const uint32_t green = ((color >> 5) & 63) * 255 / 63;
-            const uint32_t blue = (color & 31) * 255 / 31;
-            pixels[y * width + x] = (red << 16) | (green << 8) | blue;
+            size_t destination;
+            switch (rotation) {
+            case 1: destination = (width - 1 - x) * static_cast<size_t>(outputWidth) + y; break;
+            case 2: destination = (height - 1 - y) * static_cast<size_t>(outputWidth) + width - 1 - x; break;
+            case 3: destination = x * static_cast<size_t>(outputWidth) + height - 1 - y; break;
+            default: destination = y * static_cast<size_t>(outputWidth) + x; break;
+            }
+            pixels[destination] = pixelFormat == RETRO_PIXEL_FORMAT_XRGB8888
+                ? reinterpret_cast<const uint32_t*>(row)[x]
+                : expandPixel(reinterpret_cast<const uint16_t*>(row)[x]);
         }
     }
     InvalidateRect(gameWindow, nullptr, FALSE);
@@ -562,11 +558,17 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     if (!arcade::hasVersion(settings["player.mameVersion"]))
         return fail(L"The embedded MAME core does not match the selected ROM-set revision.");
 
-    const std::string corePrefix = settings["player.mameVersion"] == "0.174" ? "mame2016_" : "mame_";
-    // MAME uses the parent directory as the system name unless arcade ZIPs use the ROM media type.
-    settings[corePrefix + "media_type"] = "rom";
-    settings[corePrefix + "softlists_enable"] = "disabled";
-    settings[corePrefix + "mouse_enable"] = "disabled";
+    if (settings["player.mameVersion"] == "b713018") {
+        settings["mame2003-plus_input_interface"] = "retropad";
+        settings["mame2003-plus_skip_disclaimer"] = "disabled";
+        settings["mame2003-plus_skip_warnings"] = "disabled";
+    } else {
+        const std::string corePrefix = settings["player.mameVersion"] == "0.174" ? "mame2016_" : "mame_";
+        // MAME uses the parent directory as the system name unless arcade ZIPs use the ROM media type.
+        settings[corePrefix + "media_type"] = "rom";
+        settings[corePrefix + "softlists_enable"] = "disabled";
+        settings[corePrefix + "mouse_enable"] = "disabled";
+    }
 
     const auto save = savePath();
     const auto saveDirectory = save.parent_path() / widen(settings["player.mameVersion"]) / widen(settings["player.arcadeSet"]);
