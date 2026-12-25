@@ -72,6 +72,32 @@ void writeOptions(const retro_core_options_v2* options) {
     }
 }
 
+void writeLegacyOptions(const retro_variable* variables) {
+    if (!optionsOutput || !variables)
+        return;
+    for (auto entry = variables; entry->key; ++entry) {
+        if (!entry->value)
+            continue;
+        std::string_view definition(entry->value);
+        const auto separator = definition.find(';');
+        if (separator == std::string_view::npos)
+            continue;
+        auto choices = definition.substr(separator + 1);
+        const auto first = choices.find_first_not_of(" \t");
+        if (first == std::string_view::npos)
+            continue;
+        choices.remove_prefix(first);
+
+        auto& out = *optionsOutput;
+        out << entry->key << '\t' << definition.substr(0, separator) << '\t'
+            << choices.substr(0, choices.find('|'));
+        out << '\t';
+        for (const char character : choices)
+            out << (character == '|' ? '\t' : character);
+        out << '\n';
+    }
+}
+
 bool environment(unsigned command, void* data) {
     switch (command) {
     case RETRO_ENVIRONMENT_GET_CORE_OPTIONS_VERSION:
@@ -82,6 +108,9 @@ bool environment(unsigned command, void* data) {
         return true;
     case RETRO_ENVIRONMENT_SET_CORE_OPTIONS_V2_INTL:
         writeOptions(static_cast<retro_core_options_v2_intl*>(data)->us);
+        return true;
+    case RETRO_ENVIRONMENT_SET_VARIABLES:
+        writeLegacyOptions(static_cast<retro_variable*>(data));
         return true;
     case RETRO_ENVIRONMENT_GET_VARIABLE: {
         auto& variable = *static_cast<retro_variable*>(data);

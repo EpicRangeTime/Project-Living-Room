@@ -8,7 +8,8 @@ internal sealed record CoreProfile(string Id, string Name, string[] Extensions)
     [
         new("mgba", "mGBA", [".gba", ".gb", ".gbc", ".sgb"]),
         new("nestopia", "Nestopia", [".nes", ".unf", ".unif"]),
-        new("snes9x", "Snes9x", [".sfc", ".smc", ".swc", ".fig"])
+        new("snes9x", "Snes9x", [".sfc", ".smc", ".swc", ".fig"]),
+        new("stella", "Stella", [".a26", ".bin"])
     ];
 
     internal static IReadOnlyList<CoreProfile> SupportedCores => Supported;
@@ -60,6 +61,13 @@ internal sealed record CoreProfile(string Id, string Name, string[] Extensions)
                 || columns[0].StartsWith("snes9x_justifier", StringComparison.Ordinal)
                 || columns[0].StartsWith("snes9x_rifle_", StringComparison.Ordinal)))
                 continue;
+            if (Id == "stella")
+            {
+                if (columns[0] is "stella_paddle_mouse_sensitivity" or "stella_lightgun_crosshair")
+                    continue;
+                if (columns[0] == "stella_palette")
+                    choices = choices.Where(choice => choice != "user").ToArray();
+            }
             yield return new(columns[0], columns[1], columns[2], choices);
         }
     }

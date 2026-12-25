@@ -27,6 +27,8 @@
                     Condition="Exists('$(BaseIntermediateOutputPath)player/nestopia-player.exe') And Exists('$(BaseIntermediateOutputPath)player/nestopia-options.tsv')" />
       <PlayerOutput Include="$(BaseIntermediateOutputPath)player/snes9x-player.exe;$(BaseIntermediateOutputPath)player/snes9x-options.tsv"
                     Condition="Exists('$(BaseIntermediateOutputPath)player/snes9x-player.exe') And Exists('$(BaseIntermediateOutputPath)player/snes9x-options.tsv')" />
+      <PlayerOutput Include="$(BaseIntermediateOutputPath)player/stella-player.exe;$(BaseIntermediateOutputPath)player/stella-options.tsv"
+                    Condition="Exists('$(BaseIntermediateOutputPath)player/stella-player.exe') And Exists('$(BaseIntermediateOutputPath)player/stella-options.tsv')" />
     </ItemGroup>
     <Copy SourceFiles="@(BuilderOutput)" DestinationFiles="@(BuilderOutput->'$(DropDirectory)%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
     <Copy SourceFiles="@(RawResources)" DestinationFiles="@(RawResources->'$(DropDirectory)Resources/%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />

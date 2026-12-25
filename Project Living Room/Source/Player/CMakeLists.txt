@@ -17,6 +17,7 @@ add_subdirectory("${SDL_SOURCE_DIR}" sdl EXCLUDE_FROM_ALL)
 
 include(Nestopia.cmake)
 include(Snes9x.cmake)
+include(Stella.cmake)
 
 function(add_living_room_player target core display_name include_dir)
     add_executable(${target} WIN32 Player.cpp AudioOutput.cpp Gamepad.cpp PlayerVersion.rc)
@@ -34,3 +35,4 @@ add_living_room_player(mgba-player mgba_libretro mGBA "${MGBA_SOURCE_DIR}/src/pl
 target_compile_definitions(mgba-player PRIVATE PLR_MGBA)
 add_living_room_player(nestopia-player nestopia_libretro Nestopia "${NESTOPIA_SOURCE_DIR}/libretro/libretro-common/include")
 add_living_room_player(snes9x-player snes9x_libretro Snes9x "${SNES9X_SOURCE_DIR}/libretro")
+add_living_room_player(stella-player stella_libretro Stella "${STELLA_SOURCE_DIR}/libretro-common/include")

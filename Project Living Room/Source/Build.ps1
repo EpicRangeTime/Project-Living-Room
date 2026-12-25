@@ -25,6 +25,9 @@ $nestopiaSource = Join-Path $nestopiaCache 'nestopia'
 $snes9xArchive = Join-Path $project 'Resources\Snes9x-source.zip'
 $snes9xCache = Join-Path $objectRoot "snes9x-$((Get-FileHash -LiteralPath $snes9xArchive).Hash.Substring(0, 16))"
 $snes9xSource = Join-Path $snes9xCache 'snes9x'
+$stellaArchive = Join-Path $project 'Resources\Stella-source.zip'
+$stellaCache = Join-Path $objectRoot "stella-$((Get-FileHash -LiteralPath $stellaArchive).Hash.Substring(0, 16))"
+$stellaSource = Join-Path $stellaCache 'stella'
 $sourceCache = Join-Path $objectRoot "source-$((Get-FileHash -LiteralPath $archive).Hash.Substring(0, 16))"
 $nativeBuild = Join-Path $sourceCache 'build'
 $coreSource = Join-Path $sourceCache 'mgba'
@@ -49,6 +52,10 @@ if (!(Test-Path -LiteralPath (Join-Path $snes9xSource 'libretro\Makefile.common'
     Expand-Archive -LiteralPath $snes9xArchive -DestinationPath $snes9xCache -Force
 }
 
+if (!(Test-Path -LiteralPath (Join-Path $stellaSource 'src\os\libretro\Makefile.common'))) {
+    Expand-Archive -LiteralPath $stellaArchive -DestinationPath $stellaCache -Force
+}
+
 $cmakePath = (Get-Command $Cmake -CommandType Application).Source
 $ninjaPath = (Get-Command $Ninja -CommandType Application).Source
 $clangPath = (Get-Command $Clang -CommandType Application).Source
@@ -57,12 +64,12 @@ Invoke-BuildTool $cmakePath @(
     '-S', (Join-Path $PSScriptRoot 'Player'), '-B', $nativeBuild, '-G', 'Ninja',
     "-DCMAKE_MAKE_PROGRAM=$ninjaPath", "-DCMAKE_C_COMPILER=$clangPath",
     "-DCMAKE_CXX_COMPILER=$clangXXPath", '-DCMAKE_BUILD_TYPE=Release',
-    "-DMGBA_SOURCE_DIR=$coreSource", "-DNESTOPIA_SOURCE_DIR=$nestopiaSource", "-DSNES9X_SOURCE_DIR=$snes9xSource", "-DSDL_SOURCE_DIR=$sdlSource"
+    "-DMGBA_SOURCE_DIR=$coreSource", "-DNESTOPIA_SOURCE_DIR=$nestopiaSource", "-DSNES9X_SOURCE_DIR=$snes9xSource", "-DSTELLA_SOURCE_DIR=$stellaSource", "-DSDL_SOURCE_DIR=$sdlSource"
 )
-Invoke-BuildTool $cmakePath @('--build', $nativeBuild, '--target', 'mgba-player', 'nestopia-player', 'snes9x-player')
+Invoke-BuildTool $cmakePath @('--build', $nativeBuild, '--target', 'mgba-player', 'nestopia-player', 'snes9x-player', 'stella-player')
 
 New-Item -ItemType Directory -Path $playerOutput -Force | Out-Null
-foreach ($core in 'mgba', 'nestopia', 'snes9x') {
+foreach ($core in 'mgba', 'nestopia', 'snes9x', 'stella') {
     $playerName = "$core-player.exe"
     $player = Join-Path $nativeBuild $playerName
     $catalogName = "$core-options.tsv"
