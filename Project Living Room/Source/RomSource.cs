@@ -44,7 +44,7 @@ internal sealed class RomSource
 
     internal static RomSource FromFile(string path) => new(path, Path.GetFileName(path), -1, null);
 
-    internal static RomSource[] FindInZip(string path)
+    internal static RomSource[] FindInZip(string path, RomSystem system)
     {
         using var archive = ZipFile.OpenRead(path);
         var candidates = new List<RomSource>();
@@ -56,7 +56,7 @@ internal sealed class RomSource
             if (fileName.Length == 0 || fileName.StartsWith("._", StringComparison.Ordinal)
                 || name.StartsWith("__MACOSX/", StringComparison.OrdinalIgnoreCase)
                 || entry.Length is <= 0 or > MaxRomSize
-                || CoreProfile.ForPath(fileName).Length == 0)
+                || !system.Supports(fileName))
                 continue;
 
             candidates.Add(new(path, fileName, index, entry.FullName));
