@@ -1,0 +1,5 @@
+ppsspp_language	Game Language	Automatic	Automatic	English	Japanese	French	Spanish	German	Italian	Dutch	Portuguese	Russian	Korean	Chinese Traditional	Chinese Simplified
+ppsspp_internal_resolution	Rendering Resolution	480x272	480x272	960x544	1440x816	1920x1088	2400x1360	2880x1632	3360x1904	3840x2176	4320x2448	4800x2720
+ppsspp_texture_filtering	Texture Filtering	Auto	Auto	Nearest	Linear	Auto max quality
+ppsspp_texture_anisotropic_filtering	Anisotropic Filtering	16x	disabled	2x	4x	8x	16x
+ppsspp_cpu_core	CPU Core	JIT	JIT	IR JIT	Interpreter
