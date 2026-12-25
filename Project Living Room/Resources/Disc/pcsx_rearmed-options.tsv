@@ -1,0 +1,3 @@
+pcsx_rearmed_region	Region	auto	auto	NTSC	PAL
+pcsx_rearmed_dithering	Dithering Pattern	enabled	disabled	enabled	force
+pcsx_rearmed_neon_enhancement_enable	(GPU) Enhanced Resolution	disabled	disabled	enabled	width	height

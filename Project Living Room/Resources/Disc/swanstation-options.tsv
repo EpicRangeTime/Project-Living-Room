@@ -1,0 +1,6 @@
+swanstation_GPU_Renderer	GPU Renderer	Auto	Auto	D3D11	OpenGL	Vulkan	Software
+swanstation_GPU_ResolutionScale	Internal Resolution Scale	1	1	2	3	4	5	6	7	8	9	10	11	12	13	14	15	16
+swanstation_GPU_TextureFilter	Texture Filtering	Nearest	Nearest	Bilinear	BilinearBinAlpha	JINC2	JINC2BinAlpha	xBR	xBRBinAlpha
+swanstation_Display_AspectRatio	Core Provided Aspect Ratio	4:3	4:3	16:9	19:9	20:9	Custom	Auto	Native	PAR 1:1
+swanstation_GPU_WidescreenHack	Widescreen Hack	false	true	false
+swanstation_BIOS_PatchFastBoot	Fast Boot	false	true	false
