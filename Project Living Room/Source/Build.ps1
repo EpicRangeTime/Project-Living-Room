@@ -19,6 +19,12 @@ $project = Split-Path $PSScriptRoot
 $solution = Join-Path (Split-Path $project) 'Project Living Room.slnx'
 $archive = Join-Path $project 'Resources\mGBA-source.zip'
 $objectRoot = Join-Path $PSScriptRoot 'obj'
+$nestopiaArchive = Join-Path $project 'Resources\Nestopia-source.zip'
+$nestopiaCache = Join-Path $objectRoot "nestopia-$((Get-FileHash -LiteralPath $nestopiaArchive).Hash.Substring(0, 16))"
+$nestopiaSource = Join-Path $nestopiaCache 'nestopia'
+$snes9xArchive = Join-Path $project 'Resources\Snes9x-source.zip'
+$snes9xCache = Join-Path $objectRoot "snes9x-$((Get-FileHash -LiteralPath $snes9xArchive).Hash.Substring(0, 16))"
+$snes9xSource = Join-Path $snes9xCache 'snes9x'
 $sourceCache = Join-Path $objectRoot "source-$((Get-FileHash -LiteralPath $archive).Hash.Substring(0, 16))"
 $nativeBuild = Join-Path $sourceCache 'build'
 $coreSource = Join-Path $sourceCache 'mgba'
@@ -35,6 +41,14 @@ if (!(Test-Path -LiteralPath (Join-Path $sdlSource 'CMakeLists.txt'))) {
     Expand-Archive -LiteralPath $sdlArchive -DestinationPath $sdlCache -Force
 }
 
+if (!(Test-Path -LiteralPath (Join-Path $nestopiaSource 'libretro\Makefile.common'))) {
+    Expand-Archive -LiteralPath $nestopiaArchive -DestinationPath $nestopiaCache -Force
+}
+
+if (!(Test-Path -LiteralPath (Join-Path $snes9xSource 'libretro\Makefile.common'))) {
+    Expand-Archive -LiteralPath $snes9xArchive -DestinationPath $snes9xCache -Force
+}
+
 $cmakePath = (Get-Command $Cmake -CommandType Application).Source
 $ninjaPath = (Get-Command $Ninja -CommandType Application).Source
 $clangPath = (Get-Command $Clang -CommandType Application).Source
@@ -43,17 +57,21 @@ Invoke-BuildTool $cmakePath @(
     '-S', (Join-Path $PSScriptRoot 'Player'), '-B', $nativeBuild, '-G', 'Ninja',
     "-DCMAKE_MAKE_PROGRAM=$ninjaPath", "-DCMAKE_C_COMPILER=$clangPath",
     "-DCMAKE_CXX_COMPILER=$clangXXPath", '-DCMAKE_BUILD_TYPE=Release',
-    "-DMGBA_SOURCE_DIR=$coreSource", "-DSDL_SOURCE_DIR=$sdlSource"
+    "-DMGBA_SOURCE_DIR=$coreSource", "-DNESTOPIA_SOURCE_DIR=$nestopiaSource", "-DSNES9X_SOURCE_DIR=$snes9xSource", "-DSDL_SOURCE_DIR=$sdlSource"
 )
-Invoke-BuildTool $cmakePath @('--build', $nativeBuild, '--target', 'mgba-player')
+Invoke-BuildTool $cmakePath @('--build', $nativeBuild, '--target', 'mgba-player', 'nestopia-player', 'snes9x-player')
 
 New-Item -ItemType Directory -Path $playerOutput -Force | Out-Null
-$player = Join-Path $playerOutput 'mgba-player.exe'
-$catalog = Join-Path $playerOutput 'mgba-options.tsv'
-Copy-Item -LiteralPath (Join-Path $nativeBuild 'mgba-player.exe') -Destination $player
-$process = Start-Process -FilePath $player -ArgumentList @('--options', ('"{0}"' -f $catalog)) -WindowStyle Hidden -Wait -PassThru
-if ($process.ExitCode -ne 0) {
-    throw "mGBA option catalog generation exited with code $($process.ExitCode)"
+foreach ($core in 'mgba', 'nestopia', 'snes9x') {
+    $playerName = "$core-player.exe"
+    $player = Join-Path $nativeBuild $playerName
+    $catalogName = "$core-options.tsv"
+    $catalog = Join-Path $nativeBuild $catalogName
+    $process = Start-Process -FilePath $player -ArgumentList @('--options', ('"{0}"' -f $catalog)) -WindowStyle Hidden -Wait -PassThru
+    if ($process.ExitCode -ne 0) {
+        throw "$core option catalog generation exited with code $($process.ExitCode)"
+    }
+    Copy-Item -LiteralPath $player, $catalog -Destination $playerOutput
 }
 
 Invoke-BuildTool 'dotnet' @('build', $solution, '--configuration', $Configuration)

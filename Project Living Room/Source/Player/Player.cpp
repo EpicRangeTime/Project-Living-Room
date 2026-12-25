@@ -14,6 +14,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -53,6 +54,7 @@ std::string systemDirectory;
 std::ostream* optionsOutput = nullptr;
 retro_system_av_info gameFormat{};
 bool gameFormatChanged = false;
+retro_pixel_format pixelFormat = RETRO_PIXEL_FORMAT_RGB565;
 
 void writeOptions(const retro_core_options_v2* options) {
     if (!optionsOutput || !options || !options->definitions)
@@ -92,12 +94,21 @@ bool environment(unsigned command, void* data) {
         return true;
     case RETRO_ENVIRONMENT_GET_INPUT_BITMASKS:
         return true;
-    case RETRO_ENVIRONMENT_SET_PIXEL_FORMAT:
-        return *static_cast<retro_pixel_format*>(data) == RETRO_PIXEL_FORMAT_RGB565;
+    case RETRO_ENVIRONMENT_SET_PIXEL_FORMAT: {
+        const auto requested = *static_cast<retro_pixel_format*>(data);
+        if (requested != RETRO_PIXEL_FORMAT_RGB565 && requested != RETRO_PIXEL_FORMAT_XRGB8888)
+            return false;
+        pixelFormat = requested;
+        return true;
+    }
+    case RETRO_ENVIRONMENT_SET_GEOMETRY:
+        gameFormat.geometry = *static_cast<retro_game_geometry*>(data);
+        return true;
     case RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO:
         gameFormat = *static_cast<retro_system_av_info*>(data);
         gameFormatChanged = true;
         return true;
+    case RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY:
     case RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY:
         *static_cast<const char**>(data) = systemDirectory.empty() ? nullptr : systemDirectory.c_str();
         return !systemDirectory.empty();
@@ -106,9 +117,9 @@ bool environment(unsigned command, void* data) {
     }
 }
 
-class BiosDirectory {
+class SystemDirectory {
 public:
-    ~BiosDirectory() {
+    ~SystemDirectory() {
         std::error_code error;
         if (!file.empty())
             fs::remove(file, error);
@@ -127,6 +138,17 @@ public:
         if (!expected || bios.size() != expected)
             return false;
 
+        if (!prepareEmpty())
+            return false;
+        file = directory / name;
+
+        std::ofstream output(file, std::ios::binary | std::ios::trunc);
+        output.write(bios.data(), static_cast<std::streamsize>(bios.size()));
+        output.close();
+        return static_cast<bool>(output);
+    }
+
+    bool prepareEmpty() {
         GUID id{};
         wchar_t suffix[39]{};
         if (FAILED(CoCreateGuid(&id)) || !StringFromGUID2(id, suffix, std::size(suffix)))
@@ -140,14 +162,6 @@ public:
         if (!fs::create_directory(path, error))
             return false;
         directory = std::move(path);
-        file = directory / name;
-
-        std::ofstream output(file, std::ios::binary | std::ios::trunc);
-        output.write(bios.data(), static_cast<std::streamsize>(bios.size()));
-        output.close();
-        if (!output)
-            return false;
-
         const auto utf8 = directory.u8string();
         systemDirectory.assign(utf8.begin(), utf8.end());
         return true;
@@ -170,7 +184,12 @@ void video(const void* data, unsigned width, unsigned height, size_t pitch) {
     image.bmiHeader.biHeight = -static_cast<LONG>(height);
     pixels.resize(static_cast<size_t>(width) * height);
     for (unsigned y = 0; y < height; ++y) {
-        const auto row = reinterpret_cast<const uint16_t*>(static_cast<const char*>(data) + y * pitch);
+        const auto rawRow = static_cast<const char*>(data) + y * pitch;
+        if (pixelFormat == RETRO_PIXEL_FORMAT_XRGB8888) {
+            std::memcpy(pixels.data() + y * width, rawRow, width * sizeof(uint32_t));
+            continue;
+        }
+        const auto row = reinterpret_cast<const uint16_t*>(rawRow);
         for (unsigned x = 0; x < width; ++x) {
             const uint16_t color = row[x];
             const uint32_t red = (color >> 11) * 255 / 31;
@@ -233,8 +252,13 @@ void paintFrame(HDC dc, const RECT& area) {
     } else {
         int width = image.bmiHeader.biWidth;
         int height = -image.bmiHeader.biHeight;
-        double scale = std::min(double(area.right) / width, double(area.bottom) / height);
-        int shownWidth = static_cast<int>(width * scale);
+        double displayWidth = width;
+#ifndef PLR_MGBA
+        if (gameFormat.geometry.aspect_ratio > 0)
+            displayWidth = height * static_cast<double>(gameFormat.geometry.aspect_ratio);
+#endif
+        double scale = std::min(area.right / displayWidth, double(area.bottom) / height);
+        int shownWidth = static_cast<int>(displayWidth * scale);
         int shownHeight = static_cast<int>(height * scale);
         int left = (area.right - shownWidth) / 2;
         int top = (area.bottom - shownHeight) / 2;
@@ -275,7 +299,7 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM key, LPARAM extra)
     if (message == WM_KEYDOWN && key == VK_F1) {
         auto notice = resource(LicenseResource);
         auto text = notice.empty() ? std::wstring{} : widen(std::string_view(notice.data(), notice.size()));
-        auto end = text.find(L"Mozilla Public License Version 2.0");
+        auto end = text.find(L"Complete notices follow.");
         if (end != std::wstring::npos)
             text.resize(end);
         MessageBoxW(window, text.c_str(), L"Third-party licenses", MB_OK);
@@ -296,7 +320,7 @@ fs::path savePath() {
     wchar_t folder[MAX_PATH]{};
     if (FAILED(SHGetFolderPathW(nullptr, CSIDL_LOCAL_APPDATA, nullptr, SHGFP_TYPE_CURRENT, folder)))
         return {};
-    return fs::path(folder) / L"Project Living Room" / L"Saves" / L"mGBA" /
+    return fs::path(folder) / L"Project Living Room" / L"Saves" / PLR_CORE_NAME /
         (widen(settings.at("player.gameId")) + L".sav");
 }
 
@@ -363,12 +387,17 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
         settings["player.gameId"].find_first_not_of("0123456789ABCDEF") != std::string::npos)
         return fail(L"The game settings are incomplete.");
 
+    SystemDirectory firmware;
+#ifdef PLR_MGBA
     const auto bios = resource(BiosResource);
     const auto& biosName = settings["player.bios"];
-    BiosDirectory firmware;
     if (bios.empty() != biosName.empty() || (!bios.empty() && !firmware.prepare(biosName, bios)))
         return fail(L"The embedded BIOS could not be prepared for mGBA.");
     settings["mgba_use_bios"] = bios.empty() ? "OFF" : "ON";
+#else
+    if (!firmware.prepareEmpty())
+        return fail(L"The system directory could not be prepared for " PLR_CORE_NAME L".");
+#endif
 
     Gamepad input;
     input.initialize();
@@ -389,7 +418,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     retro_game_info game{contentName.c_str(), rom.data(), rom.size(), nullptr};
     if (!retro_load_game(&game)) {
         retro_deinit();
-        return fail(L"mGBA could not open the embedded ROM.");
+        return fail(PLR_CORE_NAME L" could not open the embedded ROM.");
     }
     retro_get_system_av_info(&gameFormat);
     image.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);

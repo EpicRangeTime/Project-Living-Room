@@ -6,7 +6,9 @@ internal sealed record CoreProfile(string Id, string Name, string[] Extensions)
 {
     private static readonly CoreProfile[] Supported =
     [
-        new("mgba", "mGBA", [".gba", ".gb", ".gbc", ".sgb"])
+        new("mgba", "mGBA", [".gba", ".gb", ".gbc", ".sgb"]),
+        new("nestopia", "Nestopia", [".nes", ".unf", ".unif"]),
+        new("snes9x", "Snes9x", [".sfc", ".smc", ".swc", ".fig"])
     ];
 
     internal static IReadOnlyList<CoreProfile> SupportedCores => Supported;
@@ -40,7 +42,25 @@ internal sealed record CoreProfile(string Id, string Name, string[] Extensions)
                 throw new InvalidDataException($"Invalid {Name} settings catalog.");
             if (Id == "mgba" && columns[0] == "mgba_use_bios")
                 continue;
-            yield return new(columns[0], columns[1], columns[2], columns[3..]);
+            var choices = columns[3..];
+            if (Id == "nestopia")
+            {
+                if (columns[0] is "nestopia_fds_auto_insert" or "nestopia_fds_savefile_format"
+                    or "nestopia_audio_vol_fds" or "nestopia_select_adapter"
+                    or "nestopia_arkanoid_device" or "nestopia_arkanoid_paddle_range"
+                    or "nestopia_zapper_device" or "nestopia_show_crosshair"
+                    or "nestopia_show_advanced_av_settings")
+                    continue;
+                if (columns[0] == "nestopia_palette")
+                    choices = choices.Where(choice => choice != "custom").ToArray();
+            }
+            if (Id == "snes9x" && (columns[0] is "snes9x_show_lightgun_settings" or "snes9x_lightgun_mode"
+                    or "snes9x_msu1_enhanced_audio" or "snes9x_show_advanced_av_settings"
+                || columns[0].StartsWith("snes9x_superscope_", StringComparison.Ordinal)
+                || columns[0].StartsWith("snes9x_justifier", StringComparison.Ordinal)
+                || columns[0].StartsWith("snes9x_rifle_", StringComparison.Ordinal)))
+                continue;
+            yield return new(columns[0], columns[1], columns[2], choices);
         }
     }
 }

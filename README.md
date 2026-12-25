@@ -4,6 +4,16 @@ Project Living Room is a Windows app that packages game ROMs and their emulator 
 
 Each exported EXE contains the native player, the ROM, and its settings, plus an optional BIOS and icon. To change those settings after export, create a new EXE. The current player supports cartridge saves and fixed keyboard and controller mappings. Shader presets are being worked on, however save states are not planned.
 
+## Supported systems
+
+| System | Libretro core | ROMs |
+| --- | --- | --- |
+| Game Boy, Game Boy Color, Game Boy Advance, Super Game Boy | mGBA | `.gb`, `.gbc`, `.gba`, `.sgb` |
+| NES and Famicom cartridges | Nestopia | `.nes`, `.unf`, `.unif` |
+| Super Nintendo and Super Famicom cartridges | Snes9x | `.sfc`, `.smc`, `.swc`, `.fig` |
+
+NES, Famicom, and standard SNES cartridges use the first controller and require no BIOS. Snes9x exports support single-ROM cartridges. Satellaview, Sufami Turbo, and external MSU-1 files are outside this workflow. Famicom Disk System images (`.fds`) require firmware and are outside the current export support.
+
 ## Run the builder
 
 - Use 64-bit Windows with [Microsoft .NET 10 Desktop Runtime (x64)](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) installed. The .NET SDK may also be used.
@@ -15,8 +25,8 @@ Exported games run on 64-bit Windows without the .NET Desktop Runtime, the build
 ## Export a game
 
 1. Choose **File → Open ROM** and select a game image.
-2. Choose the emulator settings you want baked into this export.
-3. Optionally use **Browse BIOS** to provide a BIOS for the hardware model shown. Use **Remove** to clear the bios if the current version is unwanted. The bios is verified against the current emulator's requirements, so refer to the original emulator's documentation for bios hashes and usage.
+2. Choose the emulator settings you want baked into this export. The builder selects the core based on the file extension.
+3. For mGBA, optionally use **Browse BIOS** to provide a BIOS for the hardware model shown. Use **Remove** to clear the bios if the current version is unwanted. The bios is verified against the current emulator's requirements, so refer to the original emulator's documentation for bios hashes and usage.
 4. Optionally use **Browse Icon** to pick a PNG, JPG, JPEG, BMP, or GIF for the game EXE's icon.
 5. Under **Save executable to**, enter a path or use **Browse**. Choose **Create EXE** and launch the resulting file.
 
@@ -35,7 +45,7 @@ An SDL3-recognized gamepad can be plugged in before or during play. The first re
 | Core license and source information | F1 |
 | Close the game | Esc |
 
-Battery-backed saves are stored in `%LOCALAPPDATA%\Project Living Room\Saves\mGBA\`. The save filename is based on the ROM contents, so exports built from the same ROM share a save for that Windows user. All games exported using Project Living Room share the same ID in the Windows Audio Mixer so that sound adjustments will not reset between games.
+Battery-backed saves are stored in `%LOCALAPPDATA%\Project Living Room\Saves\` in the subfolder named for the core (`mGBA`, `Nestopia`, or `Snes9x`). The save filename is based on the ROM contents, so exports built from the same ROM share a save for that Windows user. All games exported using Project Living Room share the same ID in the Windows Audio Mixer so that sound adjustments will not reset between games.
 
 ## Build from source
 
@@ -47,7 +57,7 @@ Run the full build from the folder containing `Project Living Room.slnx`.
 & '.\Project Living Room\Source\Build.ps1'
 ```
 
-The script builds the native player from the bundled mGBA and SDL3 source archives, generates the mGBA options catalog, and builds the WinForms builder into `build/`. Once the native player has been built, use the following command for builder-only changes.
+The script builds the native players from the bundled mGBA, Nestopia, Snes9x, and SDL3 source archives, generates their options catalogs, and builds the WinForms builder into `build/`. Once the native player has been built, use the following command for builder-only changes.
 
 ```powershell
 dotnet build '.\Project Living Room.slnx' --configuration Release
@@ -57,11 +67,13 @@ dotnet build '.\Project Living Room.slnx' --configuration Release
 | --- | --- |
 | `Project Living Room/Source/` | WinForms builder, native player, and build scripts |
 | `Project Living Room/Build Resources/` | Build inputs including the app icon, wood texture, and SDL3 source archive |
-| `Project Living Room/Resources/` | Runtime resources copied into the build, including the mGBA source archive and third-party notices |
+| `Project Living Room/Resources/` | Runtime resources copied into the build, including the mGBA, Nestopia, and Snes9x source archives and third-party notices |
 | `build/` | The completed build of Project Living Room |
 
 ## Help and credits
 
-Use **Help → About** for the builder version and **Help → Credits** for third-party attribution, license information, and matching mGBA source. The Help menu also has GitHub and Discord links.
+Use **Help → About** for the builder version and **Help → Credits** for third-party attribution, license information, and links to the matching emulator source. The Help menu also has GitHub and Discord links.
 
-mGBA is developed by Jeffrey Pfau and contributors under the [Mozilla Public License 2.0](https://www.mozilla.org/MPL/2.0/). SDL3 is distributed under the [zlib license](https://www.libsdl.org/license.php). The builder background is [Synthetic Wood](https://polyhaven.com/a/synthetic_wood) by Charlotte Baglioni and Dario Barresi, published by Poly Haven under CC0.
+mGBA is developed by Jeffrey Pfau and contributors under the [Mozilla Public License 2.0](https://www.mozilla.org/MPL/2.0/). Nestopia credits Martin Freij, the Nestopia UE contributors, and Rupert Carmichael and is licensed under the [GNU GPL v2 or later](https://github.com/libretro/nestopia/blob/d071ee07c39b5501bb7de5122beae05e11649fc6/README). Distributing a Nestopia-based game EXE or a builder package containing its player template requires GPL-compliant distribution of the linked player, including access to its complete corresponding source. Snes9x permits noncommercial distribution with its license and copyright notices. The linked SNES player also includes the LGPL-licensed snes_ntsc filter, whose distribution terms apply alongside the Snes9x license. Releases and exported games that include Snes9x are subject to these terms. [Snes9x license](https://github.com/libretro/snes9x/blob/af870e0e46e02c64818d02db221040cc06d4aafc/LICENSE)
+
+SDL3 is distributed under the [zlib license](https://www.libsdl.org/license.php). The builder background is [Synthetic Wood](https://polyhaven.com/a/synthetic_wood) by Charlotte Baglioni and Dario Barresi, published by Poly Haven under CC0.
