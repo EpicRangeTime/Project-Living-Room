@@ -28,6 +28,12 @@ $snes9xSource = Join-Path $snes9xCache 'snes9x'
 $stellaArchive = Join-Path $project 'Resources\Stella-source.zip'
 $stellaCache = Join-Path $objectRoot "stella-$((Get-FileHash -LiteralPath $stellaArchive).Hash.Substring(0, 16))"
 $stellaSource = Join-Path $stellaCache 'stella'
+$pceArchive = Join-Path $project 'Resources\BeetlePCE-source.zip'
+$pceCache = Join-Path $objectRoot "beetle-pce-$((Get-FileHash -LiteralPath $pceArchive).Hash.Substring(0, 16))"
+$pceSource = Join-Path $pceCache 'beetle-pce'
+$pceFastArchive = Join-Path $project 'Resources\BeetlePCEFast-source.zip'
+$pceFastCache = Join-Path $objectRoot "beetle-pce-fast-$((Get-FileHash -LiteralPath $pceFastArchive).Hash.Substring(0, 16))"
+$pceFastSource = Join-Path $pceFastCache 'beetle-pce-fast'
 $sourceCache = Join-Path $objectRoot "source-$((Get-FileHash -LiteralPath $archive).Hash.Substring(0, 16))"
 $nativeBuild = Join-Path $sourceCache 'build'
 $coreSource = Join-Path $sourceCache 'mgba'
@@ -56,6 +62,13 @@ if (!(Test-Path -LiteralPath (Join-Path $stellaSource 'src\os\libretro\Makefile.
     Expand-Archive -LiteralPath $stellaArchive -DestinationPath $stellaCache -Force
 }
 
+if (!(Test-Path -LiteralPath (Join-Path $pceSource 'Makefile.common'))) {
+    Expand-Archive -LiteralPath $pceArchive -DestinationPath $pceCache -Force
+}
+if (!(Test-Path -LiteralPath (Join-Path $pceFastSource 'Makefile.common'))) {
+    Expand-Archive -LiteralPath $pceFastArchive -DestinationPath $pceFastCache -Force
+}
+
 $cmakePath = (Get-Command $Cmake -CommandType Application).Source
 $ninjaPath = (Get-Command $Ninja -CommandType Application).Source
 $clangPath = (Get-Command $Clang -CommandType Application).Source
@@ -64,12 +77,14 @@ Invoke-BuildTool $cmakePath @(
     '-S', (Join-Path $PSScriptRoot 'Player'), '-B', $nativeBuild, '-G', 'Ninja',
     "-DCMAKE_MAKE_PROGRAM=$ninjaPath", "-DCMAKE_C_COMPILER=$clangPath",
     "-DCMAKE_CXX_COMPILER=$clangXXPath", '-DCMAKE_BUILD_TYPE=Release',
-    "-DMGBA_SOURCE_DIR=$coreSource", "-DNESTOPIA_SOURCE_DIR=$nestopiaSource", "-DSNES9X_SOURCE_DIR=$snes9xSource", "-DSTELLA_SOURCE_DIR=$stellaSource", "-DSDL_SOURCE_DIR=$sdlSource"
+    "-DMGBA_SOURCE_DIR=$coreSource", "-DNESTOPIA_SOURCE_DIR=$nestopiaSource", "-DSNES9X_SOURCE_DIR=$snes9xSource", "-DSTELLA_SOURCE_DIR=$stellaSource", "-DBEETLE_PCE_SOURCE_DIR=$pceSource", "-DBEETLE_PCE_FAST_SOURCE_DIR=$pceFastSource", "-DSDL_SOURCE_DIR=$sdlSource"
 )
-Invoke-BuildTool $cmakePath @('--build', $nativeBuild, '--target', 'mgba-player', 'nestopia-player', 'snes9x-player', 'stella-player')
+$cores = 'mgba', 'nestopia', 'snes9x', 'stella', 'beetle-pce', 'beetle-pce-fast'
+$targets = $cores | ForEach-Object { "$_-player" }
+Invoke-BuildTool $cmakePath (@('--build', $nativeBuild, '--target') + $targets)
 
 New-Item -ItemType Directory -Path $playerOutput -Force | Out-Null
-foreach ($core in 'mgba', 'nestopia', 'snes9x', 'stella') {
+foreach ($core in $cores) {
     $playerName = "$core-player.exe"
     $player = Join-Path $nativeBuild $playerName
     $catalogName = "$core-options.tsv"

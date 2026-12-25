@@ -152,6 +152,8 @@ public:
         std::error_code error;
         if (!file.empty())
             fs::remove(file, error);
+        if (!contentFile.empty())
+            fs::remove(contentFile, error);
         if (!directory.empty())
             fs::remove(directory, error);
     }
@@ -177,7 +179,19 @@ public:
         return static_cast<bool>(output);
     }
 
+    bool prepareContent(const std::string& name, std::span<const char> content) {
+        if (!prepareEmpty())
+            return false;
+        contentFile = directory / name;
+        std::ofstream output(contentFile, std::ios::binary | std::ios::trunc);
+        output.write(content.data(), static_cast<std::streamsize>(content.size()));
+        output.close();
+        return static_cast<bool>(output);
+    }
+
     bool prepareEmpty() {
+        if (!directory.empty())
+            return true;
         GUID id{};
         wchar_t suffix[39]{};
         if (FAILED(CoCreateGuid(&id)) || !StringFromGUID2(id, suffix, std::size(suffix)))
@@ -199,6 +213,7 @@ public:
 private:
     fs::path directory;
     fs::path file;
+    fs::path contentFile;
 };
 
 BITMAPINFO image{};
@@ -443,8 +458,25 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
     retro_init();
     retro_set_controller_port_device(0, RETRO_DEVICE_JOYPAD);
 
-    const std::string contentName = "game" + settings["player.extension"];
-    retro_game_info game{contentName.c_str(), rom.data(), rom.size(), nullptr};
+    const auto& extension = settings["player.extension"];
+    if (extension.size() < 2 || extension.size() > 8 || extension.front() != '.'
+        || extension.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789", 1) != std::string::npos) {
+        retro_deinit();
+        return fail(L"The embedded cartridge file type is invalid.");
+    }
+    const std::string contentName = "game" + extension;
+    std::string contentPath = contentName;
+    retro_system_info info{};
+    retro_get_system_info(&info);
+    if (info.need_fullpath) {
+        if (!firmware.prepareContent(contentName, rom)) {
+            retro_deinit();
+            return fail(L"The embedded cartridge could not be prepared.");
+        }
+        contentPath = systemDirectory + "/" + contentName;
+    }
+    retro_game_info game{contentPath.c_str(),
+        info.need_fullpath ? nullptr : rom.data(), info.need_fullpath ? 0 : rom.size(), nullptr};
     if (!retro_load_game(&game)) {
         retro_deinit();
         return fail(PLR_CORE_NAME L" could not open the embedded ROM.");

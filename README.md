@@ -12,8 +12,10 @@ Each exported EXE contains the native player, the ROM, and its settings, plus an
 | NES and Famicom cartridges | Nestopia | `.nes`, `.unf`, `.unif` |
 | Super Nintendo and Super Famicom cartridges | Snes9x | `.sfc`, `.smc`, `.swc`, `.fig` |
 | Atari 2600 cartridges | Stella | `.a26`, `.bin` |
+| TurboGrafx-16 and PC Engine HuCards | Beetle PCE or Beetle PCE Fast | `.pce` |
+| SuperGrafx HuCards | Beetle PCE | `.sgx` |
 
-NES, Famicom, and standard SNES and Atari 2600 cartridges use the first controller and require no BIOS. Snes9x exports support single-ROM cartridges. Satellaview, Sufami Turbo, and external MSU-1 files are outside this workflow. Famicom Disk System images (`.fds`) require firmware and are outside the current export support.
+NES, Famicom, and standard SNES and Atari 2600 cartridges use the first controller and require no BIOS. Snes9x exports support single-ROM cartridges. Satellaview, Sufami Turbo, and external MSU-1 files are outside this workflow. Famicom Disk System images (`.fds`) require firmware and are outside the current export support. PC Engine and SuperGrafx HuCards need no BIOS. TurboGrafx-CD and PC Engine CD are outside the current export support.
 
 ## Run the builder
 
@@ -26,7 +28,7 @@ Exported games run on 64-bit Windows without the .NET Desktop Runtime, the build
 ## Export a game
 
 1. Choose **File → Open ROM** and select a game image.
-2. Choose the emulator settings you want baked into this export. The builder selects the core based on the file extension.
+2. Choose the emulator settings you want baked into this export. The builder selects the core based on the file extension. When multiple cores match, use the **Emulator** dropdown. `.pce` defaults to Beetle PCE, and switching cores restores each core's settings from the current session.
 3. For mGBA, optionally use **Browse BIOS** to provide a BIOS for the hardware model shown. Use **Remove** to clear the bios if the current version is unwanted. The bios is verified against the current emulator's requirements, so refer to the original emulator's documentation for bios hashes and usage.
 4. Optionally use **Browse Icon** to pick a PNG, JPG, JPEG, BMP, or GIF for the game EXE's icon.
 5. Under **Save executable to**, enter a path or use **Browse**. Choose **Create EXE** and launch the resulting file.
@@ -48,7 +50,7 @@ An SDL3-recognized gamepad can be plugged in before or during play. The first re
 
 For Stella, use the arrow keys for the joystick, **Z** for Fire, **Enter** for Reset, and **Backspace** for Select. Paddle games can use the D-pad or an analog stick. Use raw Atari 2600 ROMs and extract any ZIP archive before opening it.
 
-Battery-backed saves are stored in `%LOCALAPPDATA%\Project Living Room\Saves\` in the subfolder named for the core (`mGBA`, `Nestopia`, `Snes9x`, or `Stella` where supported). The save filename is based on the ROM contents, so exports built from the same ROM share a save for that Windows user. All games exported using Project Living Room share the same ID in the Windows Audio Mixer so that sound adjustments will not reset between games.
+Battery-backed saves are stored in `%LOCALAPPDATA%\Project Living Room\Saves\` in the subfolder named for the core (such as `mGBA`, `Nestopia`, or `Beetle PCE`). The save filename is based on the ROM contents, so exports built from the same ROM share a save for that Windows user. All games exported using Project Living Room share the same ID in the Windows Audio Mixer so that sound adjustments will not reset between games.
 
 ## Build from source
 
@@ -60,7 +62,7 @@ Run the full build from the folder containing `Project Living Room.slnx`.
 & '.\Project Living Room\Source\Build.ps1'
 ```
 
-The script builds the native players from the bundled mGBA, Nestopia, Snes9x, Stella, and SDL3 source archives, generates their options catalogs, and builds the WinForms builder into `build/`. Once the native player has been built, use the following command for builder-only changes.
+The script builds the native players from the bundled core and SDL3 source archives, generates their options catalogs, and builds the WinForms builder into `build/`. Once the native player has been built, use the following command for builder-only changes.
 
 ```powershell
 dotnet build '.\Project Living Room.slnx' --configuration Release
@@ -70,7 +72,7 @@ dotnet build '.\Project Living Room.slnx' --configuration Release
 | --- | --- |
 | `Project Living Room/Source/` | WinForms builder, native player, and build scripts |
 | `Project Living Room/Build Resources/` | Build inputs including the app icon, wood texture, and SDL3 source archive |
-| `Project Living Room/Resources/` | Runtime resources copied into the build, including the mGBA, Nestopia, Snes9x, and Stella source archives and third-party notices |
+| `Project Living Room/Resources/` | Runtime resources copied into the build, including the pinned core source archives and third-party notices |
 | `build/` | The completed build of Project Living Room |
 
 ## Help and credits
@@ -80,5 +82,7 @@ Use **Help → About** for the builder version and **Help → Credits** for thir
 mGBA is developed by Jeffrey Pfau and contributors under the [Mozilla Public License 2.0](https://www.mozilla.org/MPL/2.0/). Nestopia credits Martin Freij, the Nestopia UE contributors, and Rupert Carmichael and is licensed under the [GNU GPL v2 or later](https://github.com/libretro/nestopia/blob/d071ee07c39b5501bb7de5122beae05e11649fc6/README). Distributing a Nestopia-based game EXE or a builder package containing its player template requires GPL-compliant distribution of the linked player, including access to its complete corresponding source. Snes9x permits noncommercial distribution with its license and copyright notices. The linked SNES player also includes the LGPL-licensed snes_ntsc filter, whose distribution terms apply alongside the Snes9x license. Releases and exported games that include Snes9x are subject to these terms. [Snes9x license](https://github.com/libretro/snes9x/blob/af870e0e46e02c64818d02db221040cc06d4aafc/LICENSE)
 
 Stella credits Bradford W. Mott, Stephen Anthony, and the Stella Team and uses the [GNU GPL v2 or later](https://github.com/libretro/stella2023/blob/9bb2ed4063bab39342e4a1e7a8547a63e90b7b25/Copyright.txt). Distributing its linked player requires the complete corresponding source, including the player and its build files.
+
+Beetle PCE and Beetle PCE Fast are Libretro ports from the Mednafen project. The [Beetle PCE license](https://github.com/libretro/libretro-core-info/blob/master/mednafen_pce_libretro.info) is GPLv2 or later, and [Beetle PCE Fast](https://github.com/libretro/beetle-pce-fast-libretro/blob/master/COPYING) uses GPLv2. Distribution of either linked player requires its matching complete corresponding source, including the player and build files.
 
 SDL3 is distributed under the [zlib license](https://www.libsdl.org/license.php). The builder background is [Synthetic Wood](https://polyhaven.com/a/synthetic_wood) by Charlotte Baglioni and Dario Barresi, published by Poly Haven under CC0.

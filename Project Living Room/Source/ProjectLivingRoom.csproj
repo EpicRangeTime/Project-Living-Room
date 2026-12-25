@@ -29,6 +29,10 @@
                     Condition="Exists('$(BaseIntermediateOutputPath)player/snes9x-player.exe') And Exists('$(BaseIntermediateOutputPath)player/snes9x-options.tsv')" />
       <PlayerOutput Include="$(BaseIntermediateOutputPath)player/stella-player.exe;$(BaseIntermediateOutputPath)player/stella-options.tsv"
                     Condition="Exists('$(BaseIntermediateOutputPath)player/stella-player.exe') And Exists('$(BaseIntermediateOutputPath)player/stella-options.tsv')" />
+      <PlayerOutput Include="$(BaseIntermediateOutputPath)player/beetle-pce-player.exe;$(BaseIntermediateOutputPath)player/beetle-pce-options.tsv"
+                    Condition="Exists('$(BaseIntermediateOutputPath)player/beetle-pce-player.exe') And Exists('$(BaseIntermediateOutputPath)player/beetle-pce-options.tsv')" />
+      <PlayerOutput Include="$(BaseIntermediateOutputPath)player/beetle-pce-fast-player.exe;$(BaseIntermediateOutputPath)player/beetle-pce-fast-options.tsv"
+                    Condition="Exists('$(BaseIntermediateOutputPath)player/beetle-pce-fast-player.exe') And Exists('$(BaseIntermediateOutputPath)player/beetle-pce-fast-options.tsv')" />
     </ItemGroup>
     <Copy SourceFiles="@(BuilderOutput)" DestinationFiles="@(BuilderOutput->'$(DropDirectory)%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
     <Copy SourceFiles="@(RawResources)" DestinationFiles="@(RawResources->'$(DropDirectory)Resources/%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />

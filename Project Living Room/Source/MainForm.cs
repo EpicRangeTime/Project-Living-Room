@@ -3,6 +3,15 @@ namespace ProjectLivingRoom;
 internal sealed class MainForm : Form
 {
     private readonly Label selection = new() { AutoSize = true, Padding = new(4, 1, 4, 1) };
+    private readonly ComboBox coreSelector = new()
+    {
+        DropDownStyle = ComboBoxStyle.DropDownList, DisplayMember = nameof(CoreProfile.Name),
+        Width = 200, AccessibleName = "Emulator"
+    };
+    private readonly FlowLayoutPanel coreSelectorRow = new()
+    {
+        Dock = DockStyle.Top, AutoSize = true, WrapContents = false, Visible = false
+    };
     private readonly TableLayoutPanel foreground = new()
     {
         Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 6, Padding = new(12),
@@ -121,7 +130,12 @@ internal sealed class MainForm : Form
         iconPanel.Controls.Add(iconPath, 1, 0);
         iconPanel.Controls.Add(browseIcon, 2, 0);
         iconPanel.Controls.Add(clearIcon, 3, 0);
-        foreground.Controls.Add(selection, 0, 0);
+        var header = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 1 };
+        header.Controls.Add(selection, 0, 0);
+        coreSelectorRow.Controls.Add(new Label { Text = "Emulator", AutoSize = true, Anchor = AnchorStyles.Left });
+        coreSelectorRow.Controls.Add(coreSelector);
+        header.Controls.Add(coreSelectorRow, 0, 1);
+        foreground.Controls.Add(header, 0, 0);
         foreground.Controls.Add(settingsViewport, 0, 1);
         foreground.Controls.Add(biosPanel, 0, 2);
         foreground.Controls.Add(iconPanel, 0, 3);
@@ -135,6 +149,7 @@ internal sealed class MainForm : Form
         Controls.Add(wall);
         Controls.Add(menu);
 
+        coreSelector.SelectedIndexChanged += (_, _) => ChangeCore();
         browse.Click += (_, _) => BrowseDestination();
         browseBios.Click += (_, _) => BrowseBios();
         clearBios.Click += (_, _) => SetBiosSelection(null);
@@ -194,14 +209,15 @@ internal sealed class MainForm : Form
     {
         RememberSettings();
         ClearSelection();
-        var selectedCore = CoreProfile.ForPath(fileName);
-        if (selectedCore is null)
+        var matches = CoreProfile.ForPath(fileName);
+        if (matches.Length == 0)
         {
             MessageBox.Show(this, "No emulator available for this type of file", Text,
                 MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
 
+        var selectedCore = matches[0];
         Setting[] coreSettings;
         try
         {
@@ -217,27 +233,58 @@ internal sealed class MainForm : Form
             return;
         }
 
-        core = selectedCore;
         romPath = fileName;
+        ApplyCore(selectedCore, coreSettings, fileName);
+        coreSelector.Items.AddRange(matches);
+        coreSelector.SelectedItem = selectedCore;
+        coreSelectorRow.Visible = matches.Length > 1;
+        browse.Enabled = true;
+        destination.Text = Path.ChangeExtension(fileName, ".exe");
+        emptyState.Hide();
+        foreground.Show();
+        UpdateExport();
+    }
+
+    private void ChangeCore()
+    {
+        if (romPath is not string fileName || core is null
+            || coreSelector.SelectedItem is not CoreProfile selectedCore || selectedCore == core)
+            return;
+
+        Setting[] coreSettings;
+        try
+        {
+            coreSettings = selectedCore.ReadSettings().ToArray();
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            coreSelector.SelectedItem = core;
+            ShowError($"Could not load the {selectedCore.Name} settings.\n\n{error.Message}");
+            return;
+        }
+
+        RememberSettings();
+        ApplyCore(selectedCore, coreSettings, fileName);
+    }
+
+    private void ApplyCore(CoreProfile selectedCore, Setting[] coreSettings, string fileName)
+    {
+        core = selectedCore;
         if (!rememberedSelections.TryGetValue(core.Id, out currentSelections))
         {
             currentSelections = new SessionSelections();
             rememberedSelections.Add(core.Id, currentSelections);
         }
-        selection.Text = $"{Path.GetFileName(romPath)} — {core.Name}";
+        selection.Text = $"{Path.GetFileName(fileName)} — {core.Name}";
         settings.SuspendLayout();
-        AddSetting(new("player.title", "Window title", Path.GetFileNameWithoutExtension(romPath), []));
+        ClearSettings();
+        AddSetting(new("player.title", "Window title", Path.GetFileNameWithoutExtension(fileName), []));
         AddSetting(new("player.display", "Display mode", "Windowed", ["Windowed", "Fullscreen"]));
         AddSetting(new("player.scale", "Window scale", "3×", ["1×", "2×", "3×", "4×"]));
         foreach (var option in coreSettings)
             AddSetting(option);
         settings.ResumeLayout();
         RefreshBiosProfile();
-        browse.Enabled = true;
-        destination.Text = Path.ChangeExtension(romPath, ".exe");
-        emptyState.Hide();
-        foreground.Show();
-        UpdateExport();
     }
 
     private void RememberSettings()
@@ -257,6 +304,8 @@ internal sealed class MainForm : Form
     private void ClearSelection()
     {
         core = null;
+        coreSelector.Items.Clear();
+        coreSelectorRow.Hide();
         romPath = null;
         romHeader = [];
         currentSelections = null;
@@ -266,13 +315,18 @@ internal sealed class MainForm : Form
         destination.Clear();
         ResetIcon();
         browse.Enabled = false;
+        ClearSettings();
+        UpdateExport();
+    }
+
+    private void ClearSettings()
+    {
         settingsViewport.AutoScrollPosition = Point.Empty;
         while (settings.Controls.Count > 0)
             settings.Controls[0].Dispose();
         settings.RowStyles.Clear();
         settings.RowCount = 0;
         editors.Clear();
-        UpdateExport();
     }
 
     private void AddSetting(Setting setting)
@@ -431,6 +485,7 @@ internal sealed class MainForm : Form
             export.Enabled = open.Enabled = browse.Enabled = destination.Enabled = false;
             biosPanel.Enabled = false;
             iconPanel.Enabled = false;
+            coreSelector.Enabled = false;
             UseWaitCursor = true;
             await Task.Run(() => GameExporter.Export(selectedCore, selectedRom, output, values, selectedBios, selectedIcon));
             MessageBox.Show(this, $"Created:\n{output}", Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -446,6 +501,7 @@ internal sealed class MainForm : Form
             open.Enabled = browse.Enabled = destination.Enabled = true;
             biosPanel.Enabled = true;
             iconPanel.Enabled = true;
+            coreSelector.Enabled = true;
             UpdateExport();
         }
     }

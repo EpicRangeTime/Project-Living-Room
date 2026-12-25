@@ -20,6 +20,10 @@ internal static class GameExporter
             string.Equals(output, Environment.ProcessPath, StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("Choose a destination other than the builder or its player template.");
 
+        string extension = Path.GetExtension(romPath).ToLowerInvariant();
+        if (!core.Extensions.Contains(extension, StringComparer.OrdinalIgnoreCase))
+            throw new InvalidDataException($"{core.Name} does not support this file type.");
+
         byte[] rom;
         using (var stream = File.OpenRead(romPath))
         {
@@ -29,7 +33,6 @@ internal static class GameExporter
             stream.ReadExactly(rom);
         }
 
-        string extension = Path.GetExtension(romPath).ToLowerInvariant();
         byte[]? bios = null;
         if (biosPath is not null)
         {

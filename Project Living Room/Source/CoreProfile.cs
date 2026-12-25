@@ -9,13 +9,18 @@ internal sealed record CoreProfile(string Id, string Name, string[] Extensions)
         new("mgba", "mGBA", [".gba", ".gb", ".gbc", ".sgb"]),
         new("nestopia", "Nestopia", [".nes", ".unf", ".unif"]),
         new("snes9x", "Snes9x", [".sfc", ".smc", ".swc", ".fig"]),
-        new("stella", "Stella", [".a26", ".bin"])
+        new("stella", "Stella", [".a26", ".bin"]),
+        new("beetle-pce", "Beetle PCE", [".pce", ".sgx"]),
+        new("beetle-pce-fast", "Beetle PCE Fast", [".pce"])
     ];
 
     internal static IReadOnlyList<CoreProfile> SupportedCores => Supported;
 
-    internal static CoreProfile? ForPath(string path) => Supported.FirstOrDefault(core =>
-        core.Extensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase));
+    internal static CoreProfile[] ForPath(string path)
+    {
+        string extension = Path.GetExtension(path);
+        return Supported.Where(core => core.Extensions.Contains(extension, StringComparer.OrdinalIgnoreCase)).ToArray();
+    }
 
     internal static string RomFilter
     {
@@ -67,6 +72,19 @@ internal sealed record CoreProfile(string Id, string Name, string[] Extensions)
                     continue;
                 if (columns[0] == "stella_palette")
                     choices = choices.Where(choice => choice != "user").ToArray();
+            }
+            if (Id is "beetle-pce" or "beetle-pce-fast")
+            {
+                string prefix = Id == "beetle-pce" ? "pce_" : "pce_fast_";
+                string key = columns[0].StartsWith(prefix, StringComparison.Ordinal)
+                    ? columns[0][prefix.Length..] : columns[0];
+                if (key.StartsWith("cd", StringComparison.Ordinal)
+                    || key.StartsWith("adpcm", StringComparison.Ordinal)
+                    || key is "arcadecard" or "mouse_sensitivity" or "multitap"
+                    or "default_joypad_type_p2" or "default_joypad_type_p3"
+                    or "default_joypad_type_p4" or "default_joypad_type_p5"
+                    or "show_advanced_input_settings")
+                    continue;
             }
             yield return new(columns[0], columns[1], columns[2], choices);
         }
