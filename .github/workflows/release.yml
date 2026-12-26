@@ -12,6 +12,8 @@ jobs:
   windows-x64:
     if: github.event.created && !github.event.deleted
     runs-on: windows-2025
+    outputs:
+      zip: ${{ steps.release.outputs.zip }}
     defaults:
       run:
         shell: pwsh
@@ -91,3 +93,45 @@ jobs:
           path: ${{ steps.release.outputs.zip }}
           if-no-files-found: error
           archive: false
+
+  publish-release:
+    needs: windows-x64
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download Windows x64 ZIP
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.windows-x64.outputs.zip }}
+
+      - name: Attach ZIP to GitHub release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ZIP: ${{ needs.windows-x64.outputs.zip }}
+        run: |
+          tag="$GITHUB_REF_NAME"
+          zip="./$RELEASE_ZIP"
+          if [[ ! -f "$zip" ]]; then
+            echo "Missing release ZIP: $zip" >&2
+            exit 1
+          fi
+
+          if assets=$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" \
+            --json assets --jq '.assets[] | select(.state == "uploaded") | .name' 2>&1); then
+            if grep -Fxq -- "$RELEASE_ZIP" <<< "$assets"; then
+              echo "The release already has $RELEASE_ZIP."
+            else
+              gh release upload "$tag" "$zip" --repo "$GITHUB_REPOSITORY"
+            fi
+          elif [[ "$assets" == "release not found" ]]; then
+            flags=(--verify-tag --generate-notes)
+            if [[ "$tag" == *-* ]]; then
+              flags+=(--prerelease)
+            fi
+            gh release create "$tag" "$zip" --repo "$GITHUB_REPOSITORY" "${flags[@]}"
+          else
+            printf '%s\n' "$assets" >&2
+            exit 1
+          fi
