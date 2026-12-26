@@ -4,35 +4,46 @@ on:
   push:
     tags:
       - 'v[0-9]*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing version tag to build (for example, v0.3.0)
+        required: true
+        type: string
 
 permissions:
   contents: read
 
 jobs:
   windows-x64:
-    if: github.event.created && !github.event.deleted
+    if: github.event_name == 'workflow_dispatch' || (github.event.created && !github.event.deleted)
     runs-on: windows-2025
     outputs:
       zip: ${{ steps.release.outputs.zip }}
+      tag: ${{ steps.release.outputs.tag }}
     defaults:
       run:
         shell: pwsh
 
     steps:
-      - name: Check out tagged source
-        uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-
       - name: Read version tag
         id: release
+        env:
+          TARGET_TAG: ${{ inputs.tag || github.ref_name }}
         run: |
-          if ($env:GITHUB_REF_NAME -cnotmatch '^v([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?)$') {
+          if ($env:TARGET_TAG -cnotmatch '^v([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?)$') {
               throw "Use a tag like v0.3.0 or v0.3.0-beta.1."
           }
           $version = $Matches[1]
+          "tag=$env:TARGET_TAG" >> $env:GITHUB_OUTPUT
           "version=$version" >> $env:GITHUB_OUTPUT
           "zip=Project-Living-Room-v$version-windows-x64.zip" >> $env:GITHUB_OUTPUT
+
+      - name: Check out tagged source
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', steps.release.outputs.tag) || github.sha }}
+          persist-credentials: false
 
       - uses: actions/setup-dotnet@v6
         with:
@@ -40,18 +51,40 @@ jobs:
 
       - name: Prepare pinned MAME cores
         env:
-          MAME_ARCHIVES_URL: ${{ vars.PLR_MAME_ARCHIVES_URL }}
+          MAME_ARCHIVES_URL: ${{ secrets.PLR_MAME_ARCHIVES_URL || vars.PLR_MAME_ARCHIVES_URL }}
         run: |
-          $prepare = './Project Living Room/Source/Prepare-Mame.ps1'
           if ([string]::IsNullOrWhiteSpace($env:MAME_ARCHIVES_URL)) {
-              & $prepare
-          } else {
-              $bundle = Join-Path $env:RUNNER_TEMP 'mame-archives.zip'
-              $archives = Join-Path $env:RUNNER_TEMP 'mame-archives'
-              Invoke-WebRequest -Uri $env:MAME_ARCHIVES_URL -OutFile $bundle
-              Expand-Archive -LiteralPath $bundle -DestinationPath $archives
-              & $prepare -ArchiveDirectory $archives
+              throw 'Set the PLR_MAME_ARCHIVES_URL Actions secret or variable to the pinned MAME archive bundle. See README.md.'
           }
+
+          $url = [uri]$env:MAME_ARCHIVES_URL
+          if (!$url.IsAbsoluteUri -or $url.Scheme -ne 'https') {
+              throw 'PLR_MAME_ARCHIVES_URL must be an HTTPS download URL or MEGA file link.'
+          }
+
+          $bundle = Join-Path $env:RUNNER_TEMP 'mame-archives.zip'
+          $archives = Join-Path $env:RUNNER_TEMP 'mame-archives'
+          if ($url.Host -match '^(www\.)?mega\.(nz|co\.nz|app)$') {
+              if (($url.AbsolutePath -notlike '/file/*' -or !$url.Fragment) -and $url.Fragment -notlike '#!*') {
+                  throw 'Use a MEGA link to the ZIP file with its download key included.'
+              }
+              $tool = 'megatools-1.12.3.20261204-win64'
+              $toolArchive = Join-Path $env:RUNNER_TEMP "$tool.zip"
+              $sha256 = 'FCAEBC0462869F6B3998BB198AD5431F8A43B65DDCEB8D232A891B3F2790AF54'
+              Invoke-WebRequest -Uri "https://xff.cz/megatools/builds/builds/$tool.zip" -OutFile $toolArchive
+              if ((Get-FileHash -LiteralPath $toolArchive -Algorithm SHA256).Hash -ne $sha256) {
+                  throw 'The Megatools download did not match its pinned checksum.'
+              }
+              Expand-Archive -LiteralPath $toolArchive -DestinationPath $env:RUNNER_TEMP
+              & (Join-Path $env:RUNNER_TEMP "$tool/megatools.exe") dl --no-progress --path $bundle $env:MAME_ARCHIVES_URL
+              if ($LASTEXITCODE -ne 0) {
+                  throw 'MEGA download failed. Check that the file link is active and that MEGA allows the transfer.'
+              }
+          } else {
+              Invoke-WebRequest -Uri $url -OutFile $bundle
+          }
+          Expand-Archive -LiteralPath $bundle -DestinationPath $archives
+          & './Project Living Room/Source/Prepare-Mame.ps1' -ArchiveDirectory $archives
 
       - name: Install pinned LLVM-MinGW
         run: |
@@ -110,8 +143,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_ZIP: ${{ needs.windows-x64.outputs.zip }}
+          RELEASE_TAG: ${{ needs.windows-x64.outputs.tag }}
         run: |
-          tag="$GITHUB_REF_NAME"
+          tag="$RELEASE_TAG"
           zip="./$RELEASE_ZIP"
           if [[ ! -f "$zip" ]]; then
             echo "Missing release ZIP: $zip" >&2
