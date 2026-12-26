@@ -83,10 +83,10 @@ if (!(Test-Path -LiteralPath (Join-Path $picoDriveSource 'platform\common\common
     Expand-Archive -LiteralPath $picoDriveArchive -DestinationPath $picoDriveCache -Force
 }
 
-$cmakePath = (Get-Command $Cmake -CommandType Application).Source
-$ninjaPath = (Get-Command $Ninja -CommandType Application).Source
-$clangPath = (Get-Command $Clang -CommandType Application).Source
-$clangXXPath = (Get-Command $ClangXX -CommandType Application).Source
+$cmakePath = (Get-Command $Cmake -CommandType Application -TotalCount 1).Source
+$ninjaPath = (Get-Command $Ninja -CommandType Application -TotalCount 1).Source
+$clangPath = (Get-Command $Clang -CommandType Application -TotalCount 1).Source
+$clangXXPath = (Get-Command $ClangXX -CommandType Application -TotalCount 1).Source
 Invoke-BuildTool $cmakePath @(
     '-S', (Join-Path $PSScriptRoot 'Player'), '-B', $nativeBuild, '-G', 'Ninja',
     "-DCMAKE_MAKE_PROGRAM=$ninjaPath", "-DCMAKE_C_COMPILER=$clangPath",

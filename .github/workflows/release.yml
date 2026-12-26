@@ -102,7 +102,14 @@ jobs:
         env:
           RELEASE_VERSION: ${{ steps.release.outputs.version }}
         run: |
-          & './Project Living Room/Source/Build.ps1' -Configuration Release -ReleaseVersion $env:RELEASE_VERSION
+          # Passing resolved paths also supports tags with older versions of Build.ps1.
+          $nativeTools = @{
+              Cmake = (Get-Command cmake -CommandType Application -TotalCount 1).Source
+              Ninja = (Get-Command ninja -CommandType Application -TotalCount 1).Source
+              Clang = (Get-Command x86_64-w64-mingw32-clang -CommandType Application -TotalCount 1).Source
+              ClangXX = (Get-Command x86_64-w64-mingw32-clang++ -CommandType Application -TotalCount 1).Source
+          }
+          & './Project Living Room/Source/Build.ps1' @nativeTools -Configuration Release -ReleaseVersion $env:RELEASE_VERSION
 
       - name: Package Windows x64 build
         env:
