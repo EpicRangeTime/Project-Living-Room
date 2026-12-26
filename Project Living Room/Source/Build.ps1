@@ -3,7 +3,8 @@ param(
     [string]$Cmake = 'cmake',
     [string]$Ninja = 'ninja',
     [string]$Clang = 'x86_64-w64-mingw32-clang',
-    [string]$ClangXX = 'x86_64-w64-mingw32-clang++'
+    [string]$ClangXX = 'x86_64-w64-mingw32-clang++',
+    [string]$ReleaseVersion
 )
 
 $ErrorActionPreference = 'Stop'
@@ -132,4 +133,8 @@ foreach ($revision in $mameCores.Keys) {
     }
 }
 
-Invoke-BuildTool 'dotnet' @('build', $solution, '--configuration', $Configuration)
+$dotnetArguments = @('build', $solution, '--configuration', $Configuration)
+if ($ReleaseVersion) {
+    $dotnetArguments += "-p:Version=$ReleaseVersion"
+}
+Invoke-BuildTool 'dotnet' $dotnetArguments

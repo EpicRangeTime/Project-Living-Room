@@ -1,0 +1,93 @@
+name: Build tagged release
+
+on:
+  push:
+    tags:
+      - 'v[0-9]*'
+
+permissions:
+  contents: read
+
+jobs:
+  windows-x64:
+    if: github.event.created && !github.event.deleted
+    runs-on: windows-2025
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - name: Check out tagged source
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Read version tag
+        id: release
+        run: |
+          if ($env:GITHUB_REF_NAME -cnotmatch '^v([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?)$') {
+              throw "Use a tag like v0.3.0 or v0.3.0-beta.1."
+          }
+          $version = $Matches[1]
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "zip=Project-Living-Room-v$version-windows-x64.zip" >> $env:GITHUB_OUTPUT
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Prepare pinned MAME cores
+        env:
+          MAME_ARCHIVES_URL: ${{ vars.PLR_MAME_ARCHIVES_URL }}
+        run: |
+          $prepare = './Project Living Room/Source/Prepare-Mame.ps1'
+          if ([string]::IsNullOrWhiteSpace($env:MAME_ARCHIVES_URL)) {
+              & $prepare
+          } else {
+              $bundle = Join-Path $env:RUNNER_TEMP 'mame-archives.zip'
+              $archives = Join-Path $env:RUNNER_TEMP 'mame-archives'
+              Invoke-WebRequest -Uri $env:MAME_ARCHIVES_URL -OutFile $bundle
+              Expand-Archive -LiteralPath $bundle -DestinationPath $archives
+              & $prepare -ArchiveDirectory $archives
+          }
+
+      - name: Install pinned LLVM-MinGW
+        run: |
+          $toolchain = 'llvm-mingw-20261215-ucrt-x86_64'
+          $archive = Join-Path $env:RUNNER_TEMP "$toolchain.zip"
+          $sha256 = '3a8a99a53ba23f48e8f9c41214e3170a97aeb1b0b7d9dd2eb4e2c514669a2797'
+          Invoke-WebRequest -Uri "https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/$toolchain.zip" -OutFile $archive
+          if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $sha256) {
+              throw "The LLVM-MinGW archive did not match the pinned checksum."
+          }
+          Expand-Archive -LiteralPath $archive -DestinationPath $env:RUNNER_TEMP
+          (Join-Path $env:RUNNER_TEMP "$toolchain/bin") >> $env:GITHUB_PATH
+
+      - name: Build injector and native players
+        env:
+          RELEASE_VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          & './Project Living Room/Source/Build.ps1' -Configuration Release -ReleaseVersion $env:RELEASE_VERSION
+
+      - name: Package Windows x64 build
+        env:
+          RELEASE_ZIP: ${{ steps.release.outputs.zip }}
+        run: |
+          $build = (Resolve-Path -LiteralPath './build').Path
+          foreach ($item in @('Project Living Room.exe', 'Project Living Room.dll',
+              'Project Living Room.deps.json', 'Project Living Room.runtimeconfig.json',
+              'Players', 'Resources', 'Resources/Mame/mame-289.dll', 'Resources/Mame/mame-174.dll',
+              'Resources/Mame/mame-2003-plus.dll')) {
+              if (!(Test-Path -LiteralPath (Join-Path $build $item))) {
+                  throw "Release output is missing $item."
+              }
+          }
+          $zip = Join-Path $PWD $env:RELEASE_ZIP
+          [IO.Compression.ZipFile]::CreateFromDirectory($build, $zip, [IO.Compression.CompressionLevel]::Optimal, $false)
+
+      - name: Upload release ZIP
+        uses: actions/upload-artifact@v7
+        with:
+          path: ${{ steps.release.outputs.zip }}
+          if-no-files-found: error
+          archive: false
