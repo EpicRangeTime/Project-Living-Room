@@ -144,6 +144,8 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           name: ${{ needs.windows-x64.outputs.zip }}
+          path: release-artifact
+          skip-decompress: true
 
       - name: Attach ZIP to GitHub release
         shell: bash
@@ -153,7 +155,11 @@ jobs:
           RELEASE_TAG: ${{ needs.windows-x64.outputs.tag }}
         run: |
           tag="$RELEASE_TAG"
-          zip="./$RELEASE_ZIP"
+          zip="./release-artifact/$RELEASE_ZIP"
+          # The download action uses this fallback name without a Content-Disposition filename.
+          if [[ ! -f "$zip" && -f ./release-artifact/artifact ]]; then
+            mv -- ./release-artifact/artifact "$zip"
+          fi
           if [[ ! -f "$zip" ]]; then
             echo "Missing release ZIP: $zip" >&2
             exit 1
