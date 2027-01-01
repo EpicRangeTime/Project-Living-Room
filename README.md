@@ -2,7 +2,7 @@
 
 Project Living Room is a Windows app that packages game ROMs and their emulator settings into standalone game EXEs. Pick the emulator settings in the injector, export the game, and start it by double-clicking the EXE or a shortcut. You can also add the EXE to Steam as a non-Steam game.
 
-Each exported EXE contains the native player, the ROM, and its settings, plus an optional BIOS and icon. Arcade exports also embed their matching MAME core DLL. To change those settings after export, create a new EXE. The current player supports cartridge saves and fixed keyboard and controller mappings. RetroArch disc exports support shader presets.
+Each exported EXE contains the native player, the ROM, and its settings, plus an optional BIOS and icon. Arcade exports also embed their matching MAME core DLL. To change those settings after export, create a new EXE. The current player supports cartridge saves and fixed keyboard and controller mappings. Game exports support shader presets.
 
 ## Supported systems
 
@@ -44,13 +44,13 @@ Use **Save…** beside the **Preset** dropdown to name a reusable set of emulato
 
 Use cartridge images, BIOS files, and artwork you have permission to use. Check the rights to those assets before sharing a generated EXE.
 
-## Use shaders in a disc export
+## Use shaders in a game export
 
-Open a disc and choose **Shaders**. The injector looks for RetroArch's configured shader directory. Use **Browse Folder…** to select a library, **Open Preset…** to open an existing preset elsewhere, or **Download Slang Shaders…** or **Download GLSL Shaders…** to install the library for the selected renderer into Project Living Room's local data folder. You can browse the original categories or search by preset name or folder.
+Open a game and choose **Shaders**. The injector looks for RetroArch's configured shader directory. Use **Browse Folder…** to select a library, **Open Preset…** to open an existing preset elsewhere, or **Download Slang Shaders…** or **Download GLSL Shaders…** to install the library for the selected renderer into Project Living Room's local data folder. You can browse the original categories or search by preset name or folder.
 
-Select a preset to inspect its passes and adjust the parameters it exposes. **Save As…** saves a copy in **My Presets**. Choose **Use Preset** to activate the current settings for the export, or **Turn Off** to export without a shader. Slang presets work with the supported Direct3D 11 and Vulkan configurations. OpenGL configurations use GLSL presets. Presets that rely on dynamic paths such as game-specific bezel wildcards need a preset with fixed paths for export.
+Select a preset to inspect its passes and adjust the parameters it exposes. **Save As…** saves a copy in **My Presets**. Choose **Use Preset** to activate the current settings for the export, or **Turn Off** to export without a shader. Cartridge and arcade exports use Slang presets through Direct3D 11. RetroArch disc exports use Slang with the supported Direct3D 11 and Vulkan configurations, or GLSL with the OpenGL configuration. Presets that rely on dynamic paths such as game-specific bezel wildcards need a preset with fixed paths for export.
 
-The export embeds the active preset, its referenced shader code and textures, and license notices found with those files. Review the applicable licenses before embedding or sharing a shader. Exported games do not need access to the shader library. Cartridge and arcade exports use the native player, which does not have shader rendering support.
+The export embeds the active preset, its referenced shader code and textures, and license notices found with those files. Review the applicable licenses before embedding or sharing a shader. Exported games do not need access to the shader library. Cartridge and arcade exports with an active Slang preset also include the librashader runtime. They fall back to the regular renderer with a warning if the shader or Direct3D 11 cannot start.
 
 ## Export an arcade game
 

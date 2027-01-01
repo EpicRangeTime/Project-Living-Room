@@ -144,7 +144,7 @@ internal sealed class ShaderPanel : UserControl
 
     private async Task DownloadAsync()
     {
-        bool slang = core?.Disc != true || DiscPackage.ShaderExtension(core, renderer) == ".slangp";
+        bool slang = core is null || DiscPackage.ShaderExtension(core, renderer) == ".slangp";
         downloading = true;
         UpdateActions();
         status.Text = $"Downloading the Libretro {(slang ? "Slang" : "GLSL")} shader library…";
@@ -384,15 +384,14 @@ internal sealed class ShaderPanel : UserControl
         save.Enabled = reset.Enabled = loaded is not null;
         delete.Enabled = selectedSavedName is not null;
         browse.Enabled = download.Enabled = !downloading;
-        download.Text = core?.Disc == true && DiscPackage.ShaderExtension(core, renderer) == ".glslp"
+        download.Text = core is not null && DiscPackage.ShaderExtension(core, renderer) == ".glslp"
             ? "Download GLSL Shaders…" : "Download Slang Shaders…";
         bool activeCompatible = active is not null && core is not null && DiscPackage.SupportsShader(core, renderer, active.Path);
         activeLabel.Text = active is null ? "Active preset: Off"
             : activeCompatible ? $"Active preset: {active.Name}" : $"Active preset: {active.Name} (incompatible with this renderer)";
         if (loaded is not null && !compatible && !downloading)
-            status.Text = core?.Disc == true
-                ? $"This renderer requires a {DiscPackage.ShaderExtension(core, renderer)} preset."
-                : "Shader export is available for RetroArch disc exports.";
+            status.Text = core is null ? "Open a game to activate a shader preset."
+                : $"This renderer requires a {DiscPackage.ShaderExtension(core, renderer)} preset.";
         else if (loaded is not null && !downloading && status.Text.StartsWith("This renderer", StringComparison.Ordinal))
             status.Text = $"{selected!.Name} ({loaded.Passes.Count} passes)";
     }

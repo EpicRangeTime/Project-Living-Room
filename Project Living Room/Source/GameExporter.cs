@@ -23,11 +23,22 @@ internal static class GameExporter
         if (shader is not null && !DiscPackage.SupportsShader(core, settings.GetValueOrDefault("swanstation_GPU_Renderer"), shader.Path))
             throw new InvalidDataException($"The active shader preset is incompatible with {core.Name} and its current renderer.");
 
+        ShaderAsset[] shaderAssets = [];
+        if (shader is not null)
+        {
+            try
+            {
+                shaderAssets = ShaderPreset.Load(shader).Package(shader);
+            }
+            catch (InvalidDataException error)
+            {
+                throw new ArgumentException($"Could not package the active shader preset. {error.Message}", error);
+            }
+        }
         if (core.Disc)
         {
             if (!core.Supports(source.FileName) || source.EntryName is not null)
                 throw new InvalidDataException($"{core.Name} does not support this disc format.");
-            ShaderAsset[] shaderAssets = shader is null ? [] : ShaderPreset.Load(shader).Package(shader);
             WriteGame(core, output, icon, _ => { },
                 path => DiscPackage.Append(path, core, source, settings, biosPath, shaderAssets));
             return;
@@ -58,6 +69,7 @@ internal static class GameExporter
         settings["player.extension"] = extension;
         var configuration = string.Join('\n', settings.Select(pair =>
             $"{pair.Key}\t{pair.Value.Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' ')}"));
+        byte[]? shaderPackage = shaderAssets.Length == 0 ? null : NativeShaderPackage.Create(shaderAssets);
         WriteGame(core, output, icon, update =>
         {
             WriteResource(update, RawDataResource, 100, rom);
@@ -67,6 +79,8 @@ internal static class GameExporter
                 WriteResource(update, RawDataResource, 103, bios);
             if (arcade)
                 WriteResource(update, RawDataResource, 104, File.ReadAllBytes(core.ArcadeCorePath));
+            if (shaderPackage is not null)
+                WriteResource(update, RawDataResource, 105, shaderPackage);
         });
     }
 

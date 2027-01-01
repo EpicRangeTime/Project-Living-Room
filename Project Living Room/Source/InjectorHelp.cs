@@ -45,6 +45,12 @@ internal static class InjectorHelp
 
         var sdlLicensePath = Path.Combine(AppContext.BaseDirectory, "Resources", "Licenses", "SDL3.txt");
         AddCreditTab(tabs, "SDL3", ReadNotice(sdlLicensePath), dialog);
+        AddCreditTab(tabs, "librashader",
+            "librashader 0.12.0 by SnowflakePowered, Ronny Chan, and contributors."
+            + Environment.NewLine + "https://github.com/SnowflakePowered/librashader"
+            + Environment.NewLine + "Mozilla Public License 2.0"
+            + Environment.NewLine + "https://www.mozilla.org/MPL/2.0/"
+            + Environment.NewLine + "The injector includes the matching source and third-party notices in Resources.", dialog);
         AddCreditTab(tabs, "Artwork",
             "Synthetic Wood by Charlotte Baglioni and Dario Barresi, published by Poly Haven under CC0."
             + Environment.NewLine + "https://polyhaven.com/a/synthetic_wood"

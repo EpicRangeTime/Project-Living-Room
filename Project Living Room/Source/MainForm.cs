@@ -98,7 +98,7 @@ internal sealed class MainForm : Form
         Icon = appIcon;
         StartPosition = FormStartPosition.CenterScreen;
         MinimumSize = new(590, 400);
-        Size = new(760, 650);
+        Size = new(900, 775);
         AutoScaleMode = AutoScaleMode.Dpi;
 
         var menu = new MenuStrip();
@@ -115,7 +115,7 @@ internal sealed class MainForm : Form
         wallTexture = LoadWallTexture();
         var wall = new Panel
         {
-            Dock = DockStyle.Fill, Padding = new(0, 24, 0, 24),
+            Dock = DockStyle.Fill, Padding = new(0, 36, 0, 36),
             BackgroundImage = wallTexture, BackgroundImageLayout = ImageLayout.Tile
         };
         startupFont = new Font(Font.FontFamily, 13f, FontStyle.Bold);
@@ -700,8 +700,7 @@ internal sealed class MainForm : Form
     private void RefreshShaderContext()
     {
         var shader = currentSelections?.Shader;
-        shaderSummary.Text = core?.Disc == true ? $"Shader preset: {shader?.Name ?? "Off"}"
-            : "Shader export is available for RetroArch disc exports.";
+        shaderSummary.Text = $"Shader preset: {shader?.Name ?? "Off"}";
         shaders.SetContext(core, ShaderRenderer, shader);
     }
 

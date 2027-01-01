@@ -6,6 +6,7 @@
 
 #include "AudioOutput.h"
 #include "Gamepad.h"
+#include "ShaderRenderer.h"
 #include "libretro.h"
 #ifdef PLR_MAME
 #include "ArcadeCore.h"
@@ -39,6 +40,7 @@ constexpr unsigned RomResource = 100;
 constexpr unsigned ConfigResource = 101;
 constexpr unsigned LicenseResource = 102;
 constexpr unsigned BiosResource = 103;
+constexpr unsigned ShaderResource = 105;
 #ifdef PLR_MAME
 constexpr unsigned ArcadeCoreResource = 104;
 std::string arcadeSaveDirectory;
@@ -285,6 +287,8 @@ BITMAPINFO image{};
 std::vector<uint32_t> pixels;
 HWND gameWindow = nullptr;
 bool bufferedPainting = false;
+std::unique_ptr<ShaderRenderer> shader;
+size_t videoFrame = 0;
 
 uint32_t expandPixel(uint16_t color) {
     const bool rgb565 = pixelFormat == RETRO_PIXEL_FORMAT_RGB565;
@@ -295,8 +299,12 @@ uint32_t expandPixel(uint16_t color) {
 }
 
 void video(const void* data, unsigned width, unsigned height, size_t pitch) {
-    if (!data)
+    ++videoFrame;
+    if (!data) {
+        if (shader && !pixels.empty())
+            InvalidateRect(gameWindow, nullptr, FALSE);
         return;
+    }
 
     unsigned rotation = 0;
 #ifdef PLR_MAME
@@ -366,9 +374,39 @@ int16_t readInput(unsigned port, unsigned device, unsigned index, unsigned butto
     return 0;
 }
 
+RECT gameViewport(const RECT& area, int width, int height) {
+    if (width <= 0 || height <= 0)
+        return area;
+
+    double displayWidth = width;
+#ifndef PLR_MGBA
+    if (gameFormat.geometry.aspect_ratio > 0) {
+        auto aspect = static_cast<double>(gameFormat.geometry.aspect_ratio);
+#ifdef PLR_MAME
+        if (arcadeRotation % 2)
+            aspect = 1 / aspect;
+#endif
+        displayWidth = height * aspect;
+    }
+#endif
+    const double scale = std::min(area.right / displayWidth, double(area.bottom) / height);
+    const int shownWidth = std::max(1, static_cast<int>(displayWidth * scale));
+    const int shownHeight = std::max(1, static_cast<int>(height * scale));
+    const int left = (area.right - shownWidth) / 2;
+    const int top = (area.bottom - shownHeight) / 2;
+    return {left, top, left + shownWidth, top + shownHeight};
+}
+
 void paintFrame(HDC dc, const RECT& area) {
     if (area.right <= 0 || area.bottom <= 0)
         return;
+    const int width = image.bmiHeader.biWidth;
+    const int height = -image.bmiHeader.biHeight;
+    const RECT viewport = gameViewport(area, width, height);
+    if (shader) {
+        shader->draw(area, viewport, pixels, width, height, videoFrame, gameFormat.timing.fps);
+        return;
+    }
 
     HDC bufferDc = nullptr;
     auto buffer = bufferedPainting
@@ -378,36 +416,24 @@ void paintFrame(HDC dc, const RECT& area) {
     if (pixels.empty()) {
         FillRect(frameDc, &area, background);
     } else {
-        int width = image.bmiHeader.biWidth;
-        int height = -image.bmiHeader.biHeight;
-        double displayWidth = width;
-#ifndef PLR_MGBA
-        if (gameFormat.geometry.aspect_ratio > 0) {
-            auto aspect = static_cast<double>(gameFormat.geometry.aspect_ratio);
-#ifdef PLR_MAME
-            if (arcadeRotation % 2)
-                aspect = 1 / aspect;
-#endif
-            displayWidth = height * aspect;
-        }
-#endif
-        double scale = std::min(area.right / displayWidth, double(area.bottom) / height);
-        int shownWidth = static_cast<int>(displayWidth * scale);
-        int shownHeight = static_cast<int>(height * scale);
-        int left = (area.right - shownWidth) / 2;
-        int top = (area.bottom - shownHeight) / 2;
         const RECT bars[] = {
-            {0, 0, area.right, top}, {0, top + shownHeight, area.right, area.bottom},
-            {0, top, left, top + shownHeight}, {left + shownWidth, top, area.right, top + shownHeight}
+            {0, 0, area.right, viewport.top}, {0, viewport.bottom, area.right, area.bottom},
+            {0, viewport.top, viewport.left, viewport.bottom},
+            {viewport.right, viewport.top, area.right, viewport.bottom}
         };
         for (const auto& bar : bars)
             FillRect(frameDc, &bar, background);
         SetStretchBltMode(frameDc, COLORONCOLOR);
-        StretchDIBits(frameDc, left, top, shownWidth, shownHeight,
-            0, 0, width, height, pixels.data(), &image, DIB_RGB_COLORS, SRCCOPY);
+        StretchDIBits(frameDc, viewport.left, viewport.top, viewport.right - viewport.left,
+            viewport.bottom - viewport.top, 0, 0, width, height, pixels.data(), &image, DIB_RGB_COLORS, SRCCOPY);
     }
     if (buffer)
         EndBufferedPaint(buffer, TRUE);
+}
+
+void warnShader(HWND window, const std::exception& error) {
+    const auto message = widen(error.what()) + L"\n\nThe game will continue with shaders off.";
+    MessageBoxW(window, message.c_str(), L"Shader unavailable", MB_OK | MB_ICONWARNING);
 }
 
 LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM key, LPARAM extra) {
@@ -422,8 +448,17 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM key, LPARAM extra)
         HDC dc = BeginPaint(window, &paint);
         RECT area{};
         GetClientRect(window, &area);
-        paintFrame(dc, area);
+        std::string failure;
+        try {
+            paintFrame(dc, area);
+        } catch (const std::exception& error) {
+            failure = error.what();
+            shader.reset();
+            paintFrame(dc, area);
+        }
         EndPaint(window, &paint);
+        if (!failure.empty())
+            warnShader(window, std::runtime_error(failure));
         return 0;
     }
     if (message == WM_KEYDOWN && key == VK_ESCAPE) {
@@ -436,10 +471,17 @@ LRESULT CALLBACK windowProc(HWND window, UINT message, WPARAM key, LPARAM extra)
         auto end = text.find(L"Complete notices follow.");
         if (end != std::wstring::npos)
             text.resize(end);
+        if (shader) {
+            text += L"\n\nlibrashader 0.12.0, Mozilla Public License 2.0.\n"
+                L"Upstream source: https://github.com/SnowflakePowered/librashader/tree/librashader-v0.12.0\n"
+                L"Shader notices, runtime license, and source patch: ";
+            text += shader->noticesDirectory();
+        }
         MessageBoxW(window, text.c_str(), L"Third-party licenses", MB_OK);
         return 0;
     }
     if (message == WM_DESTROY) {
+        shader.reset();
         PostQuitMessage(0);
         return 0;
     }
@@ -684,6 +726,14 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
             lastSave.assign(memory.begin(), memory.end());
     };
 
+    const auto shaderPackage = resource(ShaderResource);
+    if (!shaderPackage.empty()) {
+        try {
+            shader = std::make_unique<ShaderRenderer>(gameWindow, shaderPackage);
+        } catch (const std::exception& error) {
+            warnShader(gameWindow, error);
+        }
+    }
     ShowWindow(gameWindow, fullscreen ? SW_SHOW : show);
     openAudio(static_cast<unsigned>(gameFormat.timing.sample_rate));
     MSG message{};
