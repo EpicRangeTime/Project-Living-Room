@@ -271,8 +271,15 @@ DWORD play(const fs::path& folder) {
         throw std::runtime_error("Could not write the game runtime configuration.");
 
     auto quote = [](const fs::path& path) { return L"\"" + path.native() + L"\""; };
-    std::wstring command = quote(frontend) + L" -c " + quote(config) + L" -L " + quote(emulator) + L" " + quote(rom)
+    std::wstring command = quote(frontend) + L" -c " + quote(config) + L" -L " + quote(emulator)
         + L" --verbose --log-file " + quote(saves / L"player.log");
+    const auto slang = runtime / L"shaders" / L"active.slangp";
+    const auto glsl = runtime / L"shaders" / L"active.glslp";
+    if (fs::is_regular_file(slang))
+        command += L" --set-shader " + quote(slang);
+    else if (fs::is_regular_file(glsl))
+        command += L" --set-shader " + quote(glsl);
+    command += L" " + quote(rom);
     const auto process = startFrontend(frontend, command, runtime);
 
     CloseHandle(process.hThread);

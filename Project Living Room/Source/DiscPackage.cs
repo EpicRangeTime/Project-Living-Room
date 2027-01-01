@@ -10,7 +10,7 @@ internal static class DiscPackage
     internal const long MaxExecutableSize = 3L * 1024 * 1024 * 1024;
 
     internal static void Append(string executable, CoreProfile core, RomSource source,
-        Dictionary<string, string> settings, string? biosPath)
+        Dictionary<string, string> settings, string? biosPath, ShaderAsset[] shaderAssets)
     {
         var files = DiscContent.GetFiles(source, core);
         string root = Path.Combine(AppContext.BaseDirectory, "Resources", "Disc");
@@ -30,7 +30,7 @@ internal static class DiscPackage
 
         var embedded = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase)
         {
-            ["runtime/retroarch.cfg"] = Encoding.UTF8.GetBytes(FrontendSettings(core, settings)),
+            ["runtime/retroarch.cfg"] = Encoding.UTF8.GetBytes(FrontendSettings(core, settings, shaderAssets.Length != 0)),
             ["runtime/core-options.cfg"] = Encoding.UTF8.GetBytes(string.Join('\n', settings
                 .Where(option => !option.Key.StartsWith("player.", StringComparison.Ordinal))
                 .Select(option => $"{option.Key} = {Quote(option.Value)}"))),
@@ -101,6 +101,11 @@ internal static class DiscPackage
             using var stream = new MemoryStream(entry.Value);
             Add(entry.Key, stream, stream.Length);
         }
+        foreach (var asset in shaderAssets)
+        {
+            using var stream = new MemoryStream(asset.Contents);
+            Add("runtime/shaders/" + asset.Name, stream, stream.Length);
+        }
         foreach (var file in files)
         {
             using Stream stream = file.Descriptor is null ? File.OpenRead(file.Path) : new MemoryStream(file.Descriptor);
@@ -118,7 +123,7 @@ internal static class DiscPackage
         writer.Write("PLRDISC1"u8);
     }
 
-    private static string FrontendSettings(CoreProfile core, Dictionary<string, string> options)
+    private static string FrontendSettings(CoreProfile core, Dictionary<string, string> options, bool shaderEnabled)
     {
         var settings = new Dictionary<string, string>
         {
@@ -127,7 +132,10 @@ internal static class DiscPackage
             ["menu_driver"] = "rgui",
             ["audio_driver"] = "wasapi",
             ["audio_wasapi_exclusive_mode"] = "false",
-            ["video_driver"] = VideoDriver(core, options),
+            // The Windows MIDI synth opens its own per-process mixer session.
+            ["midi_driver"] = "null",
+            ["video_driver"] = VideoDriver(core, options.GetValueOrDefault("swanstation_GPU_Renderer")),
+            ["video_shader_enable"] = shaderEnabled ? "true" : "false",
             ["video_fullscreen"] = options.GetValueOrDefault("player.display") == "Fullscreen" ? "true" : "false",
             ["video_scale"] = options.GetValueOrDefault("player.scale", "3").TrimEnd('×'),
             ["global_core_options"] = "true",
@@ -149,11 +157,17 @@ internal static class DiscPackage
         return string.Join('\n', settings.Select(pair => $"{pair.Key} = {Quote(pair.Value)}")) + '\n';
     }
 
-    private static string VideoDriver(CoreProfile core, Dictionary<string, string> options) =>
+    internal static bool SupportsShader(CoreProfile core, string? renderer, string path) =>
+        core.Disc && Path.GetExtension(path).Equals(ShaderExtension(core, renderer), StringComparison.OrdinalIgnoreCase);
+
+    internal static string ShaderExtension(CoreProfile core, string? renderer) =>
+        VideoDriver(core, renderer) == "gl" ? ".glslp" : ".slangp";
+
+    private static string VideoDriver(CoreProfile core, string? renderer) =>
         core.Id switch
         {
             "dolphin" => "d3d11",
-            "swanstation" => options.GetValueOrDefault("swanstation_GPU_Renderer") switch
+            "swanstation" => renderer switch
             {
                 "Vulkan" => "vulkan",
                 "D3D11" => "d3d11",

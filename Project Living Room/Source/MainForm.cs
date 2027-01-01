@@ -37,6 +37,9 @@ internal sealed class MainForm : Form
     {
         Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 1, BackColor = Color.Transparent
     };
+    private readonly TabControl settingsTabs = new() { Dock = DockStyle.Fill };
+    private readonly ShaderPanel shaders = new();
+    private readonly Label shaderSummary = new() { AutoSize = true, Anchor = AnchorStyles.Left };
     private readonly Panel settingsViewport = new() { Dock = DockStyle.Fill, AutoScroll = true, BackColor = Color.Transparent };
     private readonly TableLayoutPanel settings = new()
     {
@@ -132,7 +135,23 @@ internal sealed class MainForm : Form
         foreground.RowStyles.Add(new(SizeType.AutoSize));
         settings.ColumnStyles.Add(new(SizeType.Percent, 48));
         settings.ColumnStyles.Add(new(SizeType.Percent, 52));
+        var settingsTab = new TabPage("Settings");
+        var shadersTab = new TabPage("Shaders");
+        var shaderRow = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true };
+        var chooseShader = new Button { Text = "Choose Shader…", AutoSize = true };
+        chooseShader.Click += (_, _) => settingsTabs.SelectedTab = shadersTab;
+        shaderRow.Controls.AddRange([shaderSummary, chooseShader]);
         settingsViewport.Controls.Add(settings);
+        settingsTab.Controls.Add(settingsViewport);
+        settingsTab.Controls.Add(shaderRow);
+        shadersTab.Controls.Add(shaders);
+        settingsTabs.TabPages.AddRange([settingsTab, shadersTab]);
+        settingsTabs.SelectedIndexChanged += (_, _) =>
+        {
+            if (settingsTabs.SelectedTab == shadersTab)
+                shaders.EnsureLibrary();
+        };
+        shaders.ActiveChanged += SetShader;
 
         var output = new TableLayoutPanel
         {
@@ -174,7 +193,7 @@ internal sealed class MainForm : Form
         header.Controls.Add(arcadeWarning, 0, 3);
         header.SizeChanged += (_, _) => arcadeWarning.MaximumSize = new Size(Math.Max(header.Width - 12, 1), 0);
         foreground.Controls.Add(header, 0, 0);
-        foreground.Controls.Add(settingsViewport, 0, 1);
+        foreground.Controls.Add(settingsTabs, 0, 1);
         foreground.Controls.Add(biosPanel, 0, 2);
         foreground.Controls.Add(iconPanel, 0, 3);
         foreground.Controls.Add(new Label
@@ -443,6 +462,7 @@ internal sealed class MainForm : Form
             AddSetting(option);
         settings.ResumeLayout();
         RefreshBiosProfile();
+        RefreshShaderContext();
         try
         {
             ShowPresets(presets.Read(core.Id).Keys);
@@ -468,11 +488,17 @@ internal sealed class MainForm : Form
 
     private void SavePreset()
     {
-        if (core is null || PromptPresetName() is not string name)
+        if (core is null || PromptPresetName(this, "Save Settings Preset", presetSelector.SelectedItem as string ?? "") is not string name)
             return;
 
         var values = editors.Where(pair => pair.Key != "player.title")
             .ToDictionary(pair => pair.Key, pair => pair.Value.Text, StringComparer.Ordinal);
+        if (currentSelections?.Shader is { } shader)
+        {
+            values["shader.name"] = shader.Name;
+            foreach (var (key, value) in shader.SaveValues())
+                values["shader." + key] = value;
+        }
         try
         {
             ShowPresets(presets.Save(core.Id, name, values), name);
@@ -483,11 +509,11 @@ internal sealed class MainForm : Form
         }
     }
 
-    private string? PromptPresetName()
+    internal static string? PromptPresetName(Form owner, string title, string initialName)
     {
         using var dialog = new Form
         {
-            Text = "Save Settings Preset", Icon = Icon, ShowInTaskbar = false,
+            Text = title, Icon = owner.Icon, ShowInTaskbar = false,
             StartPosition = FormStartPosition.CenterParent, FormBorderStyle = FormBorderStyle.FixedDialog,
             MinimizeBox = false, MaximizeBox = false, AutoScaleMode = AutoScaleMode.Dpi,
             ClientSize = new Size(350, 110)
@@ -495,7 +521,7 @@ internal sealed class MainForm : Form
         var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new(8), ColumnCount = 1 };
         var name = new TextBox
         {
-            Dock = DockStyle.Top, AccessibleName = "Preset name", Text = presetSelector.SelectedItem as string ?? ""
+            Dock = DockStyle.Top, AccessibleName = "Preset name", Text = initialName
         };
         var save = new Button
         {
@@ -517,7 +543,7 @@ internal sealed class MainForm : Form
         name.TextChanged += (_, _) => save.Enabled = !string.IsNullOrWhiteSpace(name.Text);
         dialog.ActiveControl = name;
         name.SelectAll();
-        return dialog.ShowDialog(this) == DialogResult.OK ? name.Text.Trim() : null;
+        return dialog.ShowDialog(owner) == DialogResult.OK ? name.Text.Trim() : null;
     }
 
     private void LoadPreset()
@@ -549,6 +575,9 @@ internal sealed class MainForm : Form
                     editor.Text = value;
                 }
             }
+            var shaderValues = values.Where(pair => pair.Key.StartsWith("shader.", StringComparison.Ordinal))
+                .ToDictionary(pair => pair.Key[7..], pair => pair.Value, StringComparer.Ordinal);
+            SetShader(ShaderSelection.Restore(shaderValues.GetValueOrDefault("name") ?? name, shaderValues));
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
         {
@@ -602,6 +631,7 @@ internal sealed class MainForm : Form
         rom = null;
         romHeader = [];
         currentSelections = null;
+        RefreshShaderContext();
         foreground.Hide();
         emptyState.Show();
         RefreshBiosProfile();
@@ -654,6 +684,25 @@ internal sealed class MainForm : Form
         editors.Add(setting.Key, editor);
         if (setting.Key is "mgba_gb_model" or "player.psxRegion")
             editor.TextChanged += (_, _) => RefreshBiosProfile();
+        if (setting.Key == "swanstation_GPU_Renderer")
+            editor.TextChanged += (_, _) => RefreshShaderContext();
+    }
+
+    private string? ShaderRenderer => editors.GetValueOrDefault("swanstation_GPU_Renderer")?.Text;
+
+    private void SetShader(ShaderSelection? selection)
+    {
+        if (currentSelections is not null)
+            currentSelections.Shader = selection;
+        RefreshShaderContext();
+    }
+
+    private void RefreshShaderContext()
+    {
+        var shader = currentSelections?.Shader;
+        shaderSummary.Text = core?.Disc == true ? $"Shader preset: {shader?.Name ?? "Off"}"
+            : "Shader export is available for RetroArch disc exports.";
+        shaders.SetContext(core, ShaderRenderer, shader);
     }
 
     private void RefreshBiosProfile()
@@ -779,12 +828,21 @@ internal sealed class MainForm : Form
             var values = editors.ToDictionary(pair => pair.Key, pair => pair.Value.Text, StringComparer.Ordinal);
             string? selectedBios = biosPath.TextLength == 0 ? null : biosPath.Text;
             var selectedIcon = gameIcon;
+            var selectedShader = currentSelections?.Shader;
+            if (selectedShader is not null)
+            {
+                if (!DiscPackage.SupportsShader(selectedCore, ShaderRenderer, selectedShader.Path))
+                    throw new ArgumentException($"The active shader preset is incompatible with {selectedCore.Name} and its current video driver. Choose another preset or turn shaders off.");
+                if (MessageBox.Show(this, $"Embed \"{selectedShader.Name}\" and the shader files and textures it uses?\n\nConfirm that you have permission to include these files and will follow their license terms if you share the EXE.",
+                    "Embed Shader Preset", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+                    return;
+            }
             export.Enabled = openRomMenu.Enabled = browse.Enabled = destination.Enabled = false;
             biosPanel.Enabled = false;
             iconPanel.Enabled = false;
-            coreSelector.Enabled = presetRow.Enabled = false;
+            coreSelector.Enabled = presetRow.Enabled = settingsTabs.Enabled = false;
             UseWaitCursor = true;
-            await Task.Run(() => GameExporter.Export(selectedCore, selectedRom, output, values, selectedBios, selectedIcon));
+            await Task.Run(() => GameExporter.Export(selectedCore, selectedRom, output, values, selectedBios, selectedIcon, selectedShader));
             MessageBox.Show(this, $"Created:\n{output}", Text, MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException
@@ -805,7 +863,7 @@ internal sealed class MainForm : Form
             openRomMenu.Enabled = browse.Enabled = destination.Enabled = true;
             biosPanel.Enabled = true;
             iconPanel.Enabled = true;
-            coreSelector.Enabled = presetRow.Enabled = true;
+            coreSelector.Enabled = presetRow.Enabled = settingsTabs.Enabled = true;
             UpdateExport();
         }
     }
@@ -817,5 +875,6 @@ internal sealed class MainForm : Form
     {
         internal Dictionary<string, string> Settings { get; } = new(StringComparer.Ordinal);
         internal Dictionary<BiosProfile, string> BiosPaths { get; } = [];
+        internal ShaderSelection? Shader { get; set; }
     }
 }

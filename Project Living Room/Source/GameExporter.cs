@@ -11,7 +11,7 @@ internal static class GameExporter
     private const int IconGroupResource = 14;
 
     internal static void Export(CoreProfile core, RomSource source, string output, Dictionary<string, string> settings,
-        string? biosPath, GameIcon? icon = null)
+        string? biosPath, GameIcon? icon = null, ShaderSelection? shader = null)
     {
         if (!File.Exists(core.PlayerPath))
             throw new FileNotFoundException($"The {core.Name} player is missing. Build it with Source\\Build.ps1.");
@@ -20,12 +20,16 @@ internal static class GameExporter
             string.Equals(output, source.ContainerPath, StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("Choose a destination other than the injector, player template, or input file.");
 
+        if (shader is not null && !DiscPackage.SupportsShader(core, settings.GetValueOrDefault("swanstation_GPU_Renderer"), shader.Path))
+            throw new InvalidDataException($"The active shader preset is incompatible with {core.Name} and its current renderer.");
+
         if (core.Disc)
         {
             if (!core.Supports(source.FileName) || source.EntryName is not null)
                 throw new InvalidDataException($"{core.Name} does not support this disc format.");
+            ShaderAsset[] shaderAssets = shader is null ? [] : ShaderPreset.Load(shader).Package(shader);
             WriteGame(core, output, icon, _ => { },
-                path => DiscPackage.Append(path, core, source, settings, biosPath));
+                path => DiscPackage.Append(path, core, source, settings, biosPath, shaderAssets));
             return;
         }
 
