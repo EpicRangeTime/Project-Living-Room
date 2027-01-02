@@ -6,6 +6,7 @@ internal sealed record RomSystem(string Name, string[] Extensions, CoreProfile[]
     {
         new RomSystem("Arcade", [], CoreProfile.ArcadeCores),
         Cartridge("Atari 2600", [".a26", ".bin"], "stella"),
+        Cartridge("Flash", [".swf"], "ruffle"),
         Cartridge("Game Boy", [".gb"], "mgba"),
         Cartridge("Game Boy Advance", [".gba"], "mgba"),
         Cartridge("Game Boy Color", [".gb", ".gbc"], "mgba"),
@@ -25,8 +26,10 @@ internal sealed record RomSystem(string Name, string[] Extensions, CoreProfile[]
     internal bool IsArcade => Cores[0].MameVersion is not null;
 
     internal bool IsDisc => Cores[0].Disc;
+    internal bool IsFlash => Cores[0].Flash;
 
     internal string Filter => IsArcade ? "MAME ROM-set ZIP (*.zip)|*.zip"
+        : IsFlash ? "Flash games (*.swf)|*.swf"
         : $"{(IsDisc ? "Disc images and playlists" : "Cartridge ROMs and ZIP archives")}|"
             + string.Join(';', (IsDisc ? Extensions.AsEnumerable() : Extensions.Append(".zip")).Select(extension => "*" + extension));
 

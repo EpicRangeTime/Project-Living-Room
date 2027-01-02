@@ -20,6 +20,27 @@ internal static class GameExporter
             string.Equals(output, source.ContainerPath, StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("Choose a destination other than the injector, player template, or input file.");
 
+        if (core.Flash)
+        {
+            if (shader is not null || biosPath is not null)
+                throw new InvalidDataException("Flash exports do not support shaders or a BIOS.");
+
+            var movie = FlashContent.ReadMovie(source);
+            var frontend = File.ReadAllBytes(FlashContent.RuntimePath);
+            var license = File.ReadAllBytes(core.LicensePath);
+            var gameId = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(movie));
+            var display = settings.GetValueOrDefault("player.display") == "Fullscreen" ? "Fullscreen"u8.ToArray() : "Windowed"u8.ToArray();
+            WriteGame(core, output, icon, update =>
+            {
+                WriteResource(update, RawDataResource, 100, movie);
+                WriteResource(update, RawDataResource, 101, display);
+                WriteResource(update, RawDataResource, 102, license);
+                WriteResource(update, RawDataResource, 104, frontend);
+                WriteResource(update, RawDataResource, 106, Encoding.ASCII.GetBytes(gameId));
+            });
+            return;
+        }
+
         if (shader is not null && !DiscPackage.SupportsShader(core, settings.GetValueOrDefault("swanstation_GPU_Renderer"), shader.Path))
             throw new InvalidDataException($"The active shader preset is incompatible with {core.Name} and its current renderer.");
 

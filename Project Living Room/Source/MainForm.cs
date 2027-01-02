@@ -39,6 +39,8 @@ internal sealed class MainForm : Form
     };
     private readonly TabControl settingsTabs = new() { Dock = DockStyle.Fill };
     private readonly ShaderPanel shaders = new();
+    private readonly TabPage shadersTab = new("Shaders");
+    private readonly FlowLayoutPanel shaderRow = new() { Dock = DockStyle.Top, AutoSize = true };
     private readonly Label shaderSummary = new() { AutoSize = true, Anchor = AnchorStyles.Left };
     private readonly Panel settingsViewport = new() { Dock = DockStyle.Fill, AutoScroll = true, BackColor = Color.Transparent };
     private readonly TableLayoutPanel settings = new()
@@ -136,8 +138,6 @@ internal sealed class MainForm : Form
         settings.ColumnStyles.Add(new(SizeType.Percent, 48));
         settings.ColumnStyles.Add(new(SizeType.Percent, 52));
         var settingsTab = new TabPage("Settings");
-        var shadersTab = new TabPage("Shaders");
-        var shaderRow = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true };
         var chooseShader = new Button { Text = "Choose Shader…", AutoSize = true };
         chooseShader.Click += (_, _) => settingsTabs.SelectedTab = shadersTab;
         shaderRow.Controls.AddRange([shaderSummary, chooseShader]);
@@ -265,7 +265,7 @@ internal sealed class MainForm : Form
     {
         using var dialog = new OpenFileDialog
         {
-            Title = $"Open ROM for {system.Name}",
+            Title = system.IsFlash ? "Open Flash game" : $"Open ROM for {system.Name}",
             Filter = system.Filter,
             InitialDirectory = lastRomFolder ?? string.Empty,
             CheckFileExists = true
@@ -290,7 +290,7 @@ internal sealed class MainForm : Form
                 return;
             }
 
-            var selected = !system.IsDisc && RomSource.IsZip(fileName) ? SelectArchiveRom(fileName, system) : RomSource.FromFile(fileName);
+            var selected = !system.IsDisc && !system.IsFlash && RomSource.IsZip(fileName) ? SelectArchiveRom(fileName, system) : RomSource.FromFile(fileName);
             if (selected is null)
                 return;
 
@@ -314,11 +314,13 @@ internal sealed class MainForm : Form
     {
         var selectedCore = matches[0];
         var coreSettings = selectedCore.ReadSettings().ToArray();
-        var header = selected.IsArcadeSet || selectedCore.Disc ? [] : selected.ReadHeader(BiosProfile.RomHeaderSize);
+        var header = selected.IsArcadeSet || selectedCore.Disc || selectedCore.Flash ? [] : selected.ReadHeader(BiosProfile.RomHeaderSize);
         var outputPath = selected.DefaultOutputPath;
 
         if (selectedCore.Disc)
             _ = DiscContent.GetFiles(selected, selectedCore);
+        if (selectedCore.Flash)
+            FlashContent.Validate(selected);
 
         RememberSettings();
         ClearSelection();
@@ -455,9 +457,11 @@ internal sealed class MainForm : Form
         selection.Text = $"{selectedRom.DisplayName} — {core.Name}";
         settings.SuspendLayout();
         ClearSettings();
-        AddSetting(new("player.title", "Window title", selectedRom.Title, []));
+        if (!selectedCore.Flash)
+            AddSetting(new("player.title", "Window title", selectedRom.Title, []));
         AddSetting(new("player.display", "Display mode", "Windowed", ["Windowed", "Fullscreen"]));
-        AddSetting(new("player.scale", "Window scale", "3×", ["1×", "2×", "3×", "4×"]));
+        if (!selectedCore.Flash)
+            AddSetting(new("player.scale", "Window scale", "3×", ["1×", "2×", "3×", "4×"]));
         foreach (var option in coreSettings)
             AddSetting(option);
         settings.ResumeLayout();
@@ -699,9 +703,16 @@ internal sealed class MainForm : Form
 
     private void RefreshShaderContext()
     {
-        var shader = currentSelections?.Shader;
+        bool flash = core?.Flash == true;
+        shaderRow.Visible = !flash;
+        if (flash)
+            settingsTabs.TabPages.Remove(shadersTab);
+        else if (!settingsTabs.TabPages.Contains(shadersTab))
+            settingsTabs.TabPages.Add(shadersTab);
+
+        var shader = flash ? null : currentSelections?.Shader;
         shaderSummary.Text = $"Shader preset: {shader?.Name ?? "Off"}";
-        shaders.SetContext(core, ShaderRenderer, shader);
+        shaders.SetContext(flash ? null : core, ShaderRenderer, shader);
     }
 
     private void RefreshBiosProfile()
@@ -827,7 +838,7 @@ internal sealed class MainForm : Form
             var values = editors.ToDictionary(pair => pair.Key, pair => pair.Value.Text, StringComparer.Ordinal);
             string? selectedBios = biosPath.TextLength == 0 ? null : biosPath.Text;
             var selectedIcon = gameIcon;
-            var selectedShader = currentSelections?.Shader;
+            var selectedShader = selectedCore.Flash ? null : currentSelections?.Shader;
             if (selectedShader is not null)
             {
                 if (!DiscPackage.SupportsShader(selectedCore, ShaderRenderer, selectedShader.Path))

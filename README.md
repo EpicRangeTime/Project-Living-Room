@@ -2,12 +2,13 @@
 
 Project Living Room is a Windows app that packages game ROMs and their emulator settings into standalone game EXEs. Pick the emulator settings in the injector, export the game, and start it by double-clicking the EXE or a shortcut. You can also add the EXE to Steam as a non-Steam game.
 
-Each exported EXE contains the native player, the ROM, and its settings, plus an optional BIOS and icon. Arcade exports also embed their matching MAME core DLL. To change those settings after export, create a new EXE. The current player supports cartridge saves and fixed keyboard and controller mappings. Game exports support shader presets.
+Each exported EXE contains the native player, the ROM, and its settings, plus an optional BIOS and icon. Arcade exports also embed their matching MAME core DLL. To change those settings after export, create a new EXE. The current player supports cartridge saves and fixed keyboard and controller mappings. Cartridge, arcade, and disc exports support shader presets.
 
 ## Supported systems
 
-| System | Libretro core | ROMs |
+| System | Player or core | File types |
 | --- | --- | --- |
+| Flash | Ruffle | `.swf` |
 | Game Boy, Game Boy Color, Game Boy Advance, Super Game Boy | mGBA | `.gb`, `.gbc`, `.gba`, `.sgb` |
 | NES and Famicom cartridges | Nestopia | `.nes`, `.unf`, `.unif` |
 | Super Nintendo and Super Famicom cartridges | Snes9x | `.sfc`, `.smc`, `.swc`, `.fig` |
@@ -55,6 +56,14 @@ The export embeds the active preset, its referenced shader code and textures, an
 ## Export an arcade game
 
 Choose **Open Rom → Arcade** and select a full non-merged ZIP up to 32 MiB using its original MAME set filename. Pick **MAME (Current) - 289** for 0.289 ROM sets, **MAME (2016) - 174** for 0.174 ROM sets, or **MAME 2003-Plus - 0.78+ (b713018)** for sets that match the pinned 2003-Plus core. The 2003-Plus ROM set includes changes beyond stock MAME 0.78. The injector compares the files in the ZIP against the selected revision's database. A failed check keeps the ZIP open and disables **Create EXE** so you can select the other revision and recheck. Games that require a CHD are outside this workflow.
+
+### Portable Flash exports
+
+Under **Open Rom**, choose **Flash** and select a `.swf` file up to 256 MiB. Choose **Windowed** or **Fullscreen**, optionally add an icon, and select **Create EXE**. The EXE bundles the SWF and the official Ruffle 0.8.0 Windows x64 player. It extracts them to a temporary folder at launch and deletes that folder on normal exit. Flash exports have no shader controls.
+
+Ruffle uses the game's Flash input handling. Flash local saves are stored per SWF under `%LOCALAPPDATA%\Project Living Room\Saves\Flash\`. Games that depend on additional files, a website, or a server may require those resources and may not run offline. Ruffle compatibility varies by game.
+
+Ruffle is available under MIT or Apache 2.0. Its notices ship in the injector and each Flash EXE. [Ruffle release and source](https://github.com/ruffle-rs/ruffle/releases/tag/v0.8.0)
 
 ### Portable disc exports
 

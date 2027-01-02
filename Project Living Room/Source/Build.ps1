@@ -96,7 +96,7 @@ Invoke-BuildTool $cmakePath @(
 )
 $cores = 'mgba', 'nestopia', 'snes9x', 'stella', 'beetle-pce', 'beetle-pce-fast', 'genesis-plus-gx', 'picodrive'
 $targets = $cores | ForEach-Object { "$_-player" }
-Invoke-BuildTool $cmakePath (@('--build', $nativeBuild, '--target', 'mame-player', 'disc-player') + $targets)
+Invoke-BuildTool $cmakePath (@('--build', $nativeBuild, '--target', 'mame-player', 'disc-player', 'ruffle-player') + $targets)
 
 New-Item -ItemType Directory -Path $playerOutput -Force | Out-Null
 foreach ($core in $cores) {
@@ -111,7 +111,7 @@ foreach ($core in $cores) {
     Copy-Item -LiteralPath $player, $catalog -Destination $playerOutput
 }
 
-Copy-Item -LiteralPath (Join-Path $nativeBuild 'disc-player.exe') -Destination $playerOutput
+Copy-Item -LiteralPath (Join-Path $nativeBuild 'disc-player.exe'), (Join-Path $nativeBuild 'ruffle-player.exe') -Destination $playerOutput
 $mamePlayer = Join-Path $nativeBuild 'mame-player.exe'
 Copy-Item -LiteralPath $mamePlayer -Destination $playerOutput
 $mameCores = [ordered]@{ '289' = '0.289'; '174' = '0.174'; '2003-plus' = 'b713018' }

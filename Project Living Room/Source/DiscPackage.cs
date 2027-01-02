@@ -158,7 +158,7 @@ internal static class DiscPackage
     }
 
     internal static bool SupportsShader(CoreProfile core, string? renderer, string path) =>
-        Path.GetExtension(path).Equals(ShaderExtension(core, renderer), StringComparison.OrdinalIgnoreCase);
+        !core.Flash && Path.GetExtension(path).Equals(ShaderExtension(core, renderer), StringComparison.OrdinalIgnoreCase);
 
     internal static string ShaderExtension(CoreProfile core, string? renderer) =>
         core.Disc && VideoDriver(core, renderer) == "gl" ? ".glslp" : ".slangp";

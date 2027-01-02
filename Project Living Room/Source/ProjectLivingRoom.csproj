@@ -21,6 +21,8 @@
     <ItemGroup>
       <InjectorOutput Include="$(TargetDir)**/*" />
       <MameRuntime Include="$(MSBuildProjectDirectory)/../Build Resources/Mame/*.dll" />
+      <PlayerOutput Include="$(BaseIntermediateOutputPath)player/ruffle-player.exe"
+                    Condition="Exists('$(BaseIntermediateOutputPath)player/ruffle-player.exe')" />
       <PlayerOutput Include="$(BaseIntermediateOutputPath)player/disc-player.exe"
                     Condition="Exists('$(BaseIntermediateOutputPath)player/disc-player.exe')" />
       <PlayerOutput Include="$(BaseIntermediateOutputPath)player/mame-player.exe"

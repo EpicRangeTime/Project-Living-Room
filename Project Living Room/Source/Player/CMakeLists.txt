@@ -55,6 +55,14 @@ add_living_room_player(mame-player "" MAME "${MGBA_SOURCE_DIR}/src/platform/libr
 target_sources(mame-player PRIVATE ArcadeCore.cpp)
 target_compile_definitions(mame-player PRIVATE PLR_MAME)
 
+add_executable(ruffle-player WIN32 FlashPlayer.cpp PlayerVersion.rc)
+target_compile_features(ruffle-player PRIVATE cxx_std_20)
+target_compile_definitions(ruffle-player PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
+target_link_libraries(ruffle-player PRIVATE ole32 shell32 uuid)
+if(MINGW)
+    target_link_options(ruffle-player PRIVATE -static -municode)
+endif()
+
 add_executable(disc-player WIN32 DiscPlayer.cpp PlayerVersion.rc)
 target_compile_features(disc-player PRIVATE cxx_std_20)
 target_compile_definitions(disc-player PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)

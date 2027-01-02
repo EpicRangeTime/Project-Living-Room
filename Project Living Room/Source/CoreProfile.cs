@@ -6,6 +6,7 @@ internal sealed record CoreProfile(string Id, string Name, string[] Extensions, 
 {
     private static readonly CoreProfile[] Supported =
     [
+        new("ruffle", "Ruffle", [".swf"]),
         new("mgba", "mGBA", [".gba", ".gb", ".gbc", ".sgb"]),
         new("nestopia", "Nestopia", [".nes", ".unf", ".unif"]),
         new("snes9x", "Snes9x", [".sfc", ".smc", ".swc", ".fig"]),
@@ -30,6 +31,8 @@ internal sealed record CoreProfile(string Id, string Name, string[] Extensions, 
     internal string PlayerPath => Path.Combine(AppContext.BaseDirectory, "Players",
         Disc ? "disc-player.exe" : MameVersion is null ? Id + "-player.exe" : "mame-player.exe");
 
+    internal bool Flash => Id == "ruffle";
+
     internal bool Supports(string path) =>
         Extensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase);
     internal string ArcadeDatabasePath => Path.Combine(AppContext.BaseDirectory, "Resources", "Mame", Id + ".zip");
@@ -48,6 +51,9 @@ internal sealed record CoreProfile(string Id, string Name, string[] Extensions, 
 
     internal IEnumerable<Setting> ReadSettings()
     {
+        if (Flash)
+            yield break;
+
         var path = Disc ? Path.Combine(AppContext.BaseDirectory, "Resources", "Disc", Id + "-options.tsv")
             : Path.Combine(AppContext.BaseDirectory, "Players", Id + "-options.tsv");
         if (Id is "swanstation" or "pcsx_rearmed")

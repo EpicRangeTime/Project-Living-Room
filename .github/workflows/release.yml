@@ -118,7 +118,8 @@ jobs:
           $build = (Resolve-Path -LiteralPath './build').Path
           foreach ($item in @('Project Living Room.exe', 'Project Living Room.dll',
               'Project Living Room.deps.json', 'Project Living Room.runtimeconfig.json',
-              'Players', 'Resources', 'Resources/Mame/mame-289.dll', 'Resources/Mame/mame-174.dll',
+              'Players', 'Players/ruffle-player.exe', 'Resources', 'Resources/Flash/ruffle.exe', 'Resources/Licenses/ruffle.txt',
+              'Resources/Mame/mame-289.dll', 'Resources/Mame/mame-174.dll',
               'Resources/Mame/mame-2003-plus.dll')) {
               if (!(Test-Path -LiteralPath (Join-Path $build $item))) {
                   throw "Release output is missing $item."
